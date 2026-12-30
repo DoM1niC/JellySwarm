@@ -1,0 +1,28 @@
+# Zusätzlich PostgreSQL statt SQLite:
+#   docker compose -f compose.yaml -f compose.postgres.yaml up -d
+# Mit vorhandenen Daten zuerst den Abschnitt „Umzug auf PostgreSQL“ in der README lesen: Eine leere Datenbank beginnt von vorn.
+services:
+  jellyswarm:
+    environment:
+      INSTANT_DATABASE_URL: postgres://jellyswarm:${POSTGRES_PASSWORD:?}@postgres:5432/jellyswarm?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jellyswarm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -U jellyswarm
+      interval: 5s
+      retries: 20
+    networks:
+      - innen
+
+volumes:
+  postgres:

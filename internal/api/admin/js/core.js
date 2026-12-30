@@ -1,0 +1,372 @@
+// Grundlagen der Verwaltung: Elemente bauen, Schnittstelle ansprechen, Zahlen und Zeiten schreiben, Hinweise und Rückfragen.
+// Texte vom Server landen ausschließlich als Text im Dokument, nie als HTML.
+
+// Festhalten, wo die Verwaltung liegt: Ein relatives <base> wanderte sonst mit jedem Seitenwechsel mit.
+const base = document.querySelector('base');
+base.href = base.href;
+export const root = new URL('.', document.baseURI); // …/admin/
+export const server = new URL('..', root); // Wurzel der Schnittstelle, auch hinter einem Vorsatz
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+function fill(e, attributes, children) {
+  for (const [k, v] of Object.entries(attributes ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.setAttribute('class', v);
+    else if (k === 'style') for (const [n, x] of Object.entries(v)) e.style.setProperty(n, x);
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'open' || k === 'selected') e[k] = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false && c !== ''));
+  return e;
+}
+
+export const h = (tag, attributes, ...children) => fill(document.createElement(tag), attributes, children);
+export const svg = (tag, attributes, ...children) => fill(document.createElementNS(SVG, tag), attributes, children);
+
+const icons = {
+  home: 'M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5',
+  chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6.5 7-6.5s7 2.5 7 6.5M16 3.5a4 4 0 010 7.2M18.5 14.800c2.2.900 3.5 3 3.5 6.2',
+  folder: 'M3 6a1 1 0 011-1h5l2 2.500h9a1 1 0 011 1V18a1 1 0 01-1 1H4a1 1 0 01-1-1z',
+  device: 'M3 5h18v11H3zM8 20h8M12 16v4',
+  key: 'M8 15a4.5 4.5 0 100-9 4.5 4.5 0 000 9zM12 11h9.500M18 11v4M21.5 11v3',
+  gear: 'M12 15.500a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM12 2v3M12 19v3M4.9 4.900l2.1 2.100M17 17l2.1 2.100M2 12h3M19 12h3M4.9 19.100L7 17M17 7l2.1-2.1',
+  clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5.500l3.5 2',
+  list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
+  archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  link: 'M10 14a4.5 4.5 0 006.4 0l3-3A4.5 4.5 0 0013 4.600l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3A4.5 4.5 0 0011 19.400l1-1',
+  server: 'M3 4h18v7H3zM3 13h18v7H3zM7 7.500h.01M7 16.500h.01',
+  search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM16 16l5 5',
+  play: 'M7 4.500v15l12-7.500z',
+  pause: 'M8 5v14M16 5v14',
+  stop: 'M6 6h12v12H6z',
+  chat: 'M4 4h16v12H9l-5 4.500z',
+  plus: 'M12 5v14M5 12h14',
+  close: 'M6 6l12 12M18 6L6 18',
+  trash: 'M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5',
+  edit: 'M4 20h4L20 8l-4-4L4 16zM14 6l4 4',
+  refresh: 'M20 11a8 8 0 00-14-4.500L4 9M4 4v5h5M4 13a8 8 0 0014 4.500L20 15M20 20v-5h-5',
+  check: 'M4 12.500l5 5L20 6.5',
+  warn: 'M12 3.500L22 20.500H2zM12 10v5M12 17.800h.01',
+  info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5M12 8h.01',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  down: 'M12 5v14M6 13l6 6 6-6',
+  right: 'M9 5l7 7-7 7',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  exit: 'M10 4H4v16h6M15 8l4 4-4 4M19 12H9',
+  sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.400M17.6 17.600L19 19M5 19l1.4-1.400M17.6 6.400L19 5',
+  power: 'M12 3v9M6.5 6.500a8 8 0 1011 0',
+  download: 'M12 4v11M7 11l5 5 5-5M4 20h16',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  table: 'M3 5h18v14H3zM3 10h18M9 10v9',
+  film: 'M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4',
+  tv: 'M3 7h18v12H3zM8 3l4 4 4-4',
+  music: 'M9 18V6l11-2.500V15.500M6.5 20.500a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM17.5 18a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
+};
+
+export function icon(name, label) {
+  return svg('svg', { class: 'icon', viewBox: '0 0 24 24', 'aria-hidden': label ? null : 'true', role: label ? 'img' : null, 'aria-label': label }, svg('path', { d: icons[name] ?? icons.info }));
+}
+
+// ---- Schnittstelle ----
+
+const own = 'instant_admin';
+const device = () => {
+  let id = localStorage.getItem(own + '_device');
+  if (!id) localStorage.setItem(own + '_device', id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
+  return id;
+};
+const browser = () => {
+  const a = navigator.userAgent;
+  return [['Edg/', 'Edge'], ['OPR/', 'Opera'], ['Firefox/', 'Firefox'], ['Chrome/', 'Chrome'], ['Safari/', 'Safari']].find(([k]) => a.includes(k))?.[1] ?? 'Browser';
+};
+
+export const session = { token: '', borrowed: false, user: null, info: null };
+
+export class ApiError extends Error {
+  constructor(status, text) { super(text); this.status = status; }
+}
+
+const usual = {
+  0: 'Der Server antwortet nicht.', 401: 'Die Anmeldung ist abgelaufen.', 403: 'Dafür fehlt die Berechtigung.', 404: 'Das gibt es nicht (mehr).', 413: 'Das ist zu groß.',
+  500: 'Der Server hat einen Fehler gemeldet, Einzelheiten stehen im Protokoll.', 501: 'Das kann dieser Server nicht.', 502: 'Der Server ist gerade nicht erreichbar.', 503: 'Der Server startet gerade.',
+};
+
+export function href(path, query) {
+  const u = new URL(path.replace(/^\//, ''), server);
+  for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, v);
+  return u;
+}
+
+async function request(method, path, { query, body, signal, login, type } = {}) {
+  const headers = {};
+  if (login) headers.Authorization = `MediaBrowser Client="Verwaltung", Device="${browser()}", DeviceId="${device()}", Version="1.0"`;
+  // Nur der Schlüssel: Weitere Angaben würden die Sitzung der Web-Oberfläche umbenennen, von der er stammen kann.
+  else if (session.token) headers.Authorization = `MediaBrowser Token="${session.token}"`;
+  if (body !== undefined) headers['Content-Type'] = type ?? 'application/json';
+  let r;
+  try {
+    r = await fetch(href(path, query), { method, headers, signal, body: body === undefined ? undefined : type ? body : JSON.stringify(body) });
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new ApiError(0, usual[0]);
+  }
+  if (r.ok) return r;
+  let text = '';
+  if (r.status < 500) {
+    text = await r.text().catch(() => '');
+    try {
+      const j = JSON.parse(text);
+      text = typeof j === 'string' ? j : j.detail ?? Object.values(j.errors ?? {}).flat()[0] ?? j.Message ?? j.message ?? '';
+    } catch { if (/^\s*</.test(text)) text = ''; }
+  }
+  if (r.status === 401 && !login) dispatchEvent(new Event('signedout'));
+  throw new ApiError(r.status, String(text).slice(0, 500) || usual[r.status] || `Der Server antwortet mit ${r.status}.`);
+}
+
+async function json(method, path, options) {
+  const r = await request(method, path, options);
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+
+export const api = {
+  get: (path, query, signal) => json('GET', path, { query, signal }),
+  post: (path, body, query) => json('POST', path, { body, query }),
+  del: (path, query) => json('DELETE', path, { query }),
+  text: async (path, query, signal) => (await request('GET', path, { query, signal })).text(),
+  send: (path, body, type) => json('POST', path, { body, type }),
+};
+
+// Welche Anmeldung gilt: die eigene oder die der Web-Oberfläche im selben Browser.
+export function findToken() {
+  const saved = localStorage.getItem(own);
+  if (saved) return { token: saved, borrowed: false };
+  if (sessionStorage.getItem(own + '_other')) return null; // ausdrücklich mit einem anderen Konto
+  try {
+    const s = JSON.parse(localStorage.getItem('jellyfin_credentials') ?? '{}').Servers?.find((x) => x.Id === session.info?.Id && x.AccessToken);
+    if (s) return { token: s.AccessToken, borrowed: true };
+  } catch { /* fremder Inhalt */ }
+  return null;
+}
+
+export async function signIn(name, password) {
+  const r = await json('POST', 'Users/AuthenticateByName', { login: true, body: { Username: name, Pw: password } });
+  if (!r.User?.Policy?.IsAdministrator) {
+    session.token = r.AccessToken;
+    await api.post('Sessions/Logout').catch(() => {});
+    session.token = '';
+    throw new ApiError(403, 'Dieses Konto darf den Server nicht verwalten.');
+  }
+  localStorage.setItem(own, r.AccessToken);
+}
+
+export async function signOut() {
+  if (session.borrowed) sessionStorage.setItem(own + '_other', '1'); // die Web-Oberfläche bleibt angemeldet
+  else {
+    await api.post('Sessions/Logout').catch(() => {});
+    localStorage.removeItem(own);
+  }
+  forget();
+}
+
+export function forget() {
+  if (!session.borrowed) localStorage.removeItem(own);
+  session.token = '';
+  session.user = null;
+}
+
+// ---- Schreibweisen ----
+
+const number = new Intl.NumberFormat('de-DE');
+const one = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+const full = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+const daily = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
+
+export const fmt = {
+  num: (n) => number.format(n ?? 0),
+  dec: (n) => one.format(n ?? 0),
+  pct: (n) => one.format(n ?? 0) + ' %',
+  bytes(n) {
+    let i = 0;
+    for (n = Math.max(0, n ?? 0); n >= 1000 && i < 5; i++) n /= 1024;
+    return (n >= 100 || i === 0 ? number.format(Math.round(n)) : one.format(n)) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB', 'PB'][i];
+  },
+  bits(bytes) { const m = (bytes ?? 0) * 8 / 1e6; return (m >= 10 ? number.format(Math.round(m)) : one.format(m)) + ' Mbit/s'; },
+  dur(s) {
+    s = Math.round(s ?? 0);
+    if (s < 60) return s + ' Sek.';
+    const m = Math.round(s / 60);
+    if (m < 60) return m + ' Min.';
+    const hours = Math.floor(m / 60);
+    return hours >= 10 || m % 60 === 0 ? number.format(Math.round(m / 60)) + ' Std.' : `${hours} Std. ${m % 60} Min.`;
+  },
+  short(s) { const m = Math.round((s ?? 0) / 60); return m >= 60 && m < 600 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} Std.` : fmt.dur(s); },
+  clock(ticks) {
+    const s = Math.floor((ticks ?? 0) / 1e7), m = Math.floor(s / 60);
+    return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0');
+  },
+  date: (d) => { const x = new Date(d); return !d || x.getFullYear() < 1970 ? '–' : full.format(x); },
+  day: (d) => { const x = new Date(d); return !d || x.getFullYear() < 1970 ? '–' : daily.format(x); },
+  ago(d) {
+    const x = new Date(d);
+    if (!d || x.getFullYear() < 1970) return 'nie';
+    const s = (Date.now() - x) / 1000;
+    if (s < 60) return 'gerade eben';
+    if (s < 3600) return `vor ${Math.floor(s / 60)} Min.`;
+    if (s < 86400) return `vor ${Math.floor(s / 3600)} Std.`;
+    if (s < 86400 * 2) return 'gestern';
+    if (s < 86400 * 30) return `vor ${Math.floor(s / 86400)} Tagen`;
+    return daily.format(x);
+  },
+  count: (n, eins, viele) => `${number.format(n ?? 0)} ${n === 1 ? eins : viele}`,
+};
+
+export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// ---- Hinweise und Rückfragen ----
+
+export function toast(text, kind = 'good') {
+  let box = document.querySelector('.toasts');
+  if (!box) document.body.append(box = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }));
+  // Über offenen Dialogen liegt nur, was selbst in der obersten Ebene ist.
+  if (box.showPopover) { box.popover = 'manual'; if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }
+  const t = h('div', { class: 'toast ' + kind }, icon(kind === 'good' ? 'check' : 'warn'), h('span', {}, text),
+    h('button', { class: 'ghost small', 'aria-label': 'Schließen', onclick: () => t.remove() }, icon('close')));
+  box.append(t);
+  setTimeout(() => t.remove(), kind === 'good' ? 4000 : 9000);
+}
+
+export const failed = (e) => { if (e?.name !== 'AbortError') { toast(e?.message || 'Das hat nicht geklappt.', 'bad'); if (!(e instanceof ApiError)) console.error(e); } };
+
+// Knopf, der während seiner Arbeit gesperrt ist und Fehler anzeigt.
+export function button(text, run, { kind = '', sym, title, small, type = 'button' } = {}) {
+  const b = h('button', { type, class: [kind, small && 'small', !text && 'square'].filter(Boolean).join(' '), title, 'aria-label': text ? null : title }, sym && icon(sym), text && h('span', {}, text));
+  if (run) b.addEventListener('click', async (e) => {
+    if (b.classList.contains('busy')) return;
+    b.classList.add('busy');
+    try { await run(e); } catch (x) { failed(x); } finally { b.classList.remove('busy'); }
+  });
+  return b;
+}
+
+// dialog zeigt ein Fenster; body und actions bekommen close(wert). Ergebnis ist der übergebene Wert, sonst undefined.
+export function dialog({ title, body, actions, wide }) {
+  return new Promise((resolve) => {
+    let value;
+    const close = (v) => { value = v; d.close(); };
+    const d = h('dialog', { class: wide ? 'wide' : '', 'aria-label': title });
+    const form = h('form', { method: 'dialog', onsubmit: (e) => e.preventDefault() },
+      h('header', {}, h('h2', {}, title), button('', () => close(), { kind: 'ghost', sym: 'close', title: 'Schließen' })),
+      h('div', { class: 'dialog-body' }, body(close)),
+      h('footer', {}, actions(close)));
+    d.append(form);
+    d.addEventListener('close', () => { d.remove(); resolve(value); });
+    document.body.append(d);
+    d.showModal();
+  });
+}
+
+export function ask(title, text, { ok = 'OK', danger, type } = {}) {
+  let input;
+  return dialog({
+    title,
+    body: () => [text.split('\n').map((t) => h('p', {}, t)), type && h('label', { class: 'stack' }, h('span', {}, `Zur Bestätigung „${type}“ eingeben`), input = h('input', { type: 'text', autocomplete: 'off' }))],
+    actions: (close) => [button('Abbrechen', () => close(false)), button(ok, () => {
+      if (type && input.value.trim() !== type) { input.focus(); throw new Error('Die Eingabe stimmt nicht überein.'); }
+      close(true);
+    }, { kind: danger ? 'danger' : 'primary' })],
+  });
+}
+
+export function enter(title, label, value = '', { ok = 'Speichern', help, area } = {}) {
+  let input;
+  return dialog({
+    title,
+    body: () => h('label', { class: 'stack' }, h('span', {}, label), input = h(area ? 'textarea' : 'input', { type: area ? null : 'text', rows: area ? 4 : null, value, autocomplete: 'off', autofocus: true }), help && h('small', {}, help)),
+    actions: (close) => [button('Abbrechen', () => close()), button(ok, () => {
+      if (!input.value.trim()) { input.focus(); throw new Error('Hier fehlt noch eine Eingabe.'); }
+      close(input.value.trim());
+    }, { kind: 'primary', type: 'submit' })],
+  });
+}
+
+export async function copy(text) {
+  try { await navigator.clipboard.writeText(text); } catch { // ohne HTTPS gibt es die Zwischenablage nicht
+    const t = h('textarea', { value: text, class: 'offscreen' });
+    (document.querySelector('dialog[open]') ?? document.body).append(t);
+    t.select();
+    const done = document.execCommand('copy');
+    t.remove();
+    if (!done) throw new Error('Kopieren geht in diesem Browser nicht.');
+  }
+  toast('Kopiert.');
+}
+
+export function save(name, text, type = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// ---- Bausteine ----
+
+export const card = (title, { sub, actions, id, cls = '' } = {}, ...children) => h('section', { class: 'card ' + cls, id },
+  (title || actions) && h('header', {}, h('div', {}, h('h2', {}, title), sub && h('p', {}, sub)), actions && h('div', { class: 'actions' }, actions)), children);
+
+export const badge = (text, kind = '', sym) => h('span', { class: 'badge ' + kind }, sym && icon(sym), text);
+
+export const empty = (title, text, action) => h('div', { class: 'empty' }, h('strong', {}, title), text && h('p', {}, text), action);
+
+// Tabelle: columns = [{ name, value(row) → Text oder Element, num, opt (schmal ausgeblendet), sort }]
+// Auf schmalen Bildschirmen wird jede Zeile zu einem Eintrag mit beschrifteten Werten, mit plain bleibt es beim seitlichen Rollen.
+export function table(columns, rows, { sort, onsort, row: click, caption, plain } = {}) {
+  return h('div', { class: 'scroll' }, h('table', { class: plain ? null : 'entries' }, caption && h('caption', { class: 'offscreen' }, caption),
+    h('thead', {}, h('tr', {}, columns.map((c) => h('th', { scope: 'col', class: [c.num && 'num', c.opt && 'opt'].filter(Boolean).join(' '), 'aria-sort': c.sort && c.sort === sort ? 'descending' : null },
+      c.sort && onsort ? h('button', { class: 'sort', type: 'button', onclick: () => onsort(c.sort) }, c.name, c.sort === sort && icon('down')) : c.name)))),
+    h('tbody', {}, rows.map((r) => h('tr', { class: click ? 'click' : '', onclick: click && ((e) => { if (!e.target.closest('button,a,input')) click(r); }) },
+      columns.map((c) => h('td', { 'data-label': c.name || null, class: [c.num && 'num', c.opt && 'opt'].filter(Boolean).join(' ') }, c.value(r))))))));
+}
+
+export function pager(start, limit, total, go) {
+  if (total <= limit) return total ? h('p', { class: 'pager' }, h('span', {}, fmt.count(total, 'Eintrag', 'Einträge'))) : null;
+  return h('nav', { class: 'pager', 'aria-label': 'Seiten' }, h('span', {}, `${fmt.num(start + 1)}–${fmt.num(Math.min(total, start + limit))} von ${fmt.num(total)}`),
+    h('button', { type: 'button', disabled: start <= 0, onclick: () => go(Math.max(0, start - limit)) }, 'Zurück'),
+    h('button', { type: 'button', disabled: start + limit >= total, onclick: () => go(start + limit) }, 'Weiter'));
+}
+
+// Bild mit Ersatz, wenn es keins gibt.
+export function picture(src, sym, cls = 'poster') {
+  const box = h('span', { class: cls }, icon(sym));
+  if (src) {
+    const i = h('img', { src: String(src), alt: '', loading: 'lazy', onerror: () => i.remove() });
+    box.append(i);
+  }
+  return box;
+}
+
+export const poster = (id, sym, cls) => picture(id && !/^0+$/.test(id) ? href(`Items/${id}/Images/Primary`, { maxHeight: 180, quality: 90 }) : null, sym, cls);
+export const avatar = (u) => picture(u.PrimaryImageTag ? href('UserImage', { userId: u.Id, tag: u.PrimaryImageTag, maxHeight: 96 }) : null, 'users', 'avatar');
+
+export function debounce(run, ms = 250) {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => run(...a), ms); };
+}
+
+// poll ruft run sofort und danach regelmäßig auf, solange die Seite sichtbar und offen ist.
+export function poll(signal, ms, run) {
+  let timer;
+  const tick = async () => {
+    clearTimeout(timer);
+    if (signal.aborted) return;
+    if (!document.hidden) try { await run(signal); } catch (e) { if (e.name !== 'AbortError' && !(e instanceof ApiError)) console.error(e); }
+    if (!signal.aborted) timer = setTimeout(tick, ms);
+  };
+  const wake = () => { if (!document.hidden) tick(); };
+  document.addEventListener('visibilitychange', wake, { signal });
+  signal.addEventListener('abort', () => clearTimeout(timer));
+  return tick();
+}

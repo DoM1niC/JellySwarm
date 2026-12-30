@@ -11,4 +11,5 @@ func (s *Server) register() {
 	s.registerTracks()   // tracks*.go: Untertitel, Liedtexte, Vorschaukacheln, Abschnitte, Anhänge
 	s.registerSystem()   // system.go: Einstellungen, Aufgaben, Protokolle, Sprachen, Live-TV
 	s.registerRemote()   // remote.go: verbundene Server
+	s.registerStats()    // stats.go: Wiedergabestatistik und Auslastung für die Verwaltung (admin.go)
 }

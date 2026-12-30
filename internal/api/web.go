@@ -94,6 +94,10 @@ func (s *Server) web() http.Handler {
 				h.Set("Content-Encoding", "gzip")
 			}
 			serveWhole(w, r, b)
+		case p == "/admin":
+			redirect(w, http.StatusMovedPermanently, "admin/")
+		case strings.HasPrefix(p, "/admin/"):
+			s.admin(w, r, r.URL.Path[len("/admin/"):])
 		case strings.HasPrefix(p, "/web/"):
 			client.serve(w, r, r.URL.Path[len("/web/"):])
 		default:

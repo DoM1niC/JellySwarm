@@ -23,6 +23,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/probe"
 	"git.3dns.eu/3DNS/instant-server/internal/remote"
 	"git.3dns.eu/3DNS/instant-server/internal/session"
+	"git.3dns.eu/3DNS/instant-server/internal/stats"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 	"git.3dns.eu/3DNS/instant-server/internal/tasks"
 )
@@ -124,6 +125,10 @@ func Build(ctx context.Context, o Options) (a *App, err error) {
 	}
 	a.later(d.Remote.Close)
 	a.later(d.Tasks.Close)
+	if d.Stats, err = stats.New(ctx, k, st, bus, log); err != nil {
+		return a, err
+	}
+	a.later(d.Stats.Close)
 	trakt, _ := filepath.Glob(filepath.Join(k.Program, "plugins", "Trakt_*"))
 	d.Present = &present.Service{Config: k, Store: st, Media: d.Media, Library: d.Library, ServerID: id, Log: log, Trakt: len(trakt) > 0}
 	d.Sessions = session.New(session.Deps{
@@ -161,6 +166,7 @@ func (a *App) later(f func()) { a.close = append(a.close, f) }
 func (a *App) Start(ctx context.Context) {
 	a.Tasks.Start()
 	a.Library.Watch()
+	a.Stats.Start(a.streams)
 	go a.discovery(ctx)
 }
 

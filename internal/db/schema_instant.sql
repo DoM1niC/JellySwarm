@@ -50,3 +50,29 @@ CREATE TABLE IF NOT EXISTS "InstantPeers" (
     "Folders" TEXT NOT NULL,
     "DateCreated" TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS "InstantPlaybacks" (
+    "Id" TEXT NOT NULL PRIMARY KEY,
+    "UserId" TEXT NOT NULL,
+    "ItemId" TEXT NOT NULL,
+    "SeriesId" TEXT NOT NULL,
+    "Kind" TEXT NOT NULL,
+    "Name" TEXT NOT NULL,
+    "SeriesName" TEXT NOT NULL,
+    "Season" INTEGER NULL,
+    "Episode" INTEGER NULL,
+    "Client" TEXT NOT NULL,
+    "Device" TEXT NOT NULL,
+    "Method" TEXT NOT NULL,
+    "Detail" TEXT NOT NULL,
+    "DateStarted" TEXT NOT NULL,
+    "DateEnded" TEXT NOT NULL,
+    "PlaySeconds" INTEGER NOT NULL,
+    "StartTicks" INTEGER NOT NULL,
+    "PositionTicks" INTEGER NOT NULL,
+    "RunTimeTicks" INTEGER NOT NULL,
+    "IsCompleted" INTEGER NOT NULL,
+    "Source" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "IX_InstantPlaybacks_DateStarted" ON "InstantPlaybacks" ("DateStarted");
+CREATE INDEX IF NOT EXISTS "IX_InstantPlaybacks_ItemId_UserId" ON "InstantPlaybacks" ("ItemId", "UserId");
+CREATE INDEX IF NOT EXISTS "IX_InstantPlaybacks_SeriesId" ON "InstantPlaybacks" ("SeriesId");

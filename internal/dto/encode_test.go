@@ -46,6 +46,25 @@ func TestEncode(t *testing.T) {
 	}
 }
 
+func TestEmbedded(t *testing.T) {
+	t.Parallel()
+	type Totals struct{ Plays, Viewers int }
+	type row struct {
+		Name string
+		Totals
+	}
+	if b, err := Encode(row{"x", Totals{1, 2}}, true); err != nil || string(b) != `{"name":"x","plays":1,"viewers":2}` {
+		t.Errorf("%s %v", b, err)
+	}
+	type Title struct {
+		Totals
+		Viewers []string
+	}
+	if b, err := Encode(Title{Totals{1, 2}, []string{"a"}}, false); err != nil || string(b) != `{"Plays":1,"Viewers":["a"]}` {
+		t.Errorf("%s %v", b, err)
+	}
+}
+
 func TestDefaults(t *testing.T) {
 	t.Parallel()
 	var p PlaybackInfoDto

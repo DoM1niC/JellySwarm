@@ -16,6 +16,11 @@ Neubau des Jellyfin-Servers in Go für 3DNS („Instant Streaming“). Vorbild i
 - Keine neuen Abhängigkeiten ohne Not; `go.mod` enthält alles Nötige (siehe `internal/deps`).
 - Grundtypen in `internal/dto`: `ID`, `Time`, `List`, `P`/`V`/`NonZero`; `types_gen.go`/`routes_gen.go` sind erzeugt (`tools/gendto`).
 
+## Verwaltung (`/admin`) und Statistik
+`internal/api/admin/` ist die zweite Weboberfläche: ES-Module ohne Bauschritt, per `go:embed` im Programm. Fremde Texte nur über `h(…)`/`textContent`, nie als HTML. Neue Einstellungen in
+`js/settings.js` nur, wenn der Server sie auswertet; die Suche (Strg+K) findet sie von selbst. Die Aufzeichnung steht in `internal/stats`, die Tabelle ist `InstantPlaybacks`.
+`deploy/beispiele/` sind öffentliche Vorlagen: neutrale Namen, nach Änderungen wirklich starten.
+
 ## Bauen und testen
 Nur über `scripts/fern.sh <befehl>` (Container auf ms-s1-max), z. B. `scripts/fern.sh go test ./internal/dto`. Nicht lokal bauen.
 Im Container gibt es ffmpeg/ffprobe und sqlite3. Laufzeit einzelner Tests kurz halten (`t.Parallel()`), nichts Unbegrenztes.

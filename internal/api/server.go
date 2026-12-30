@@ -27,6 +27,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/probe"
 	"git.3dns.eu/3DNS/instant-server/internal/remote"
 	"git.3dns.eu/3DNS/instant-server/internal/session"
+	"git.3dns.eu/3DNS/instant-server/internal/stats"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 	"git.3dns.eu/3DNS/instant-server/internal/syncplay"
 	"git.3dns.eu/3DNS/instant-server/internal/tasks"
@@ -57,6 +58,7 @@ type Deps struct {
 	Transcode    *transcode.Service
 	Images       *images.Processor
 	Remote       *remote.Service
+	Stats        *stats.Service
 	Log          *slog.Logger
 
 	Restart  func() // Neustart und Beenden auf Wunsch eines Administrators
@@ -224,7 +226,7 @@ func (s *Server) outside(pfad string) bool {
 	if strings.HasPrefix(p, "/web/configurationpage") {
 		return false
 	}
-	return p == "/" || p == "/web" || strings.HasPrefix(p, "/web/") || strings.HasPrefix(p, "/sso/") || strings.HasPrefix(p, "/ldap/") || p == "/robots.txt" || p == "/favicon.ico" || strings.HasPrefix(p, "/api-docs")
+	return p == "/" || p == "/web" || strings.HasPrefix(p, "/web/") || p == "/admin" || strings.HasPrefix(p, "/admin/") || strings.HasPrefix(p, "/sso/") || strings.HasPrefix(p, "/ldap/") || p == "/robots.txt" || p == "/favicon.ico" || strings.HasPrefix(p, "/api-docs")
 }
 
 func (s *Server) dispatch(c *Ctx, pfad string) {

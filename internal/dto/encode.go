@@ -21,6 +21,8 @@ func Encode(v any, camel bool) ([]byte, error) {
 
 type outField struct {
 	index         int
+	path          []int // statt index bei Feldern eingebetteter Strukturen
+	name          string
 	pascal, camel string // samt Anführungszeichen und Doppelpunkt
 	omitZero      bool
 	single        bool
@@ -49,10 +51,21 @@ func fieldsOut(t reflect.Type) []outField {
 			continue
 		}
 		name, opt, _ := strings.Cut(tag, ",")
+		// Eingebettetes erscheint wie in encoding/json auf derselben Ebene; bei gleichen Namen gilt das äußere Feld.
+		if f.Anonymous && name == "" && f.Type.Kind() == reflect.Struct && !f.Type.Implements(jsonMarshaler) && !f.Type.Implements(textMarshaler) {
+			for _, a := range fieldsOut(f.Type) {
+				if a.path == nil {
+					a.path = []int{a.index}
+				}
+				a.path = append([]int{i}, a.path...)
+				l = append(l, a)
+			}
+			continue
+		}
 		if name == "" {
 			name = f.Name
 		}
-		a := outField{index: i, pascal: strconv.Quote(name) + ":", camel: strconv.Quote(camelCase(name)) + ":", single: f.Tag.Get("net") == "float"}
+		a := outField{index: i, name: name, pascal: strconv.Quote(name) + ":", camel: strconv.Quote(camelCase(name)) + ":", single: f.Tag.Get("net") == "float"}
 		switch {
 		case strings.Contains(opt, "omitzero"):
 			a.omitZero = true
@@ -70,6 +83,9 @@ func fieldsOut(t reflect.Type) []outField {
 		}
 		l = append(l, a)
 	}
+	l = slices.DeleteFunc(l, func(a outField) bool {
+		return slices.ContainsFunc(l, func(o outField) bool { return o.name == a.name && len(o.path) < len(a.path) })
+	})
 	outFields.Store(t, l)
 	return l
 }
@@ -144,7 +160,12 @@ func appendJSON(b []byte, v reflect.Value, camel bool) ([]byte, error) {
 		b = append(b, '{')
 		erster := true
 		for _, f := range fieldsOut(t) {
-			w := v.Field(f.index)
+			var w reflect.Value
+			if f.path == nil {
+				w = v.Field(f.index)
+			} else {
+				w = v.FieldByIndex(f.path)
+			}
 			if f.omitZero && f.zero(w) {
 				continue
 			}

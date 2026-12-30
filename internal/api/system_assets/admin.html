@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Verwaltung und Statistik</title>
+</head>
+<body>
+    <div data-role="page" class="page type-interior pluginConfigurationPage adminPage" data-require="emby-linkbutton">
+        <div data-role="content">
+            <div class="content-primary">
+                <h2 class="sectionTitle">Verwaltung und Statistik</h2>
+                <p>Wer hat was wie oft und wie weit gesehen? Diese Auswertung und alle Einstellungen des Servers stehen in einer eigenen Oberfläche.</p>
+                <a is="emby-linkbutton" class="raised button-submit emby-button adminLink" href="#">Verwaltung öffnen</a>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var link = document.querySelector('.adminPage .adminLink');
+                link.href = ApiClient.getUrl('admin/').split('?')[0];
+                link.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); window.location.href = link.href; });
+            })();
+        </script>
+    </div>
+</body>
+</html>

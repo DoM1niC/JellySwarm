@@ -1,0 +1,31 @@
+# Eigener Dienst ohne das Paket „jellyfin“, zum Beispiel als /etc/systemd/system/jellyswarm.service.
+# Nötig sind jellyfin-ffmpeg und jellyfin-web (https://repo.jellyfin.org) und ein Benutzer:
+#   useradd --system --home-dir /var/lib/jellyswarm --shell /usr/sbin/nologin jellyswarm
+[Unit]
+Description=JellySwarm
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=jellyswarm
+# Die Ordner legt systemd an: /var/lib/jellyswarm, /etc/jellyswarm, /var/cache/jellyswarm und /var/log/jellyswarm
+StateDirectory=jellyswarm
+ConfigurationDirectory=jellyswarm
+CacheDirectory=jellyswarm
+LogsDirectory=jellyswarm
+ExecStart=/usr/local/bin/instant-server --datadir ${STATE_DIRECTORY} --configdir ${CONFIGURATION_DIRECTORY} --cachedir ${CACHE_DIRECTORY} --logdir ${LOGS_DIRECTORY} --webdir /usr/share/jellyfin/web --ffmpeg /usr/lib/jellyfin-ffmpeg/ffmpeg
+#Environment=INSTANT_DATABASE_URL=postgres://jellyswarm:…@localhost/jellyswarm
+Restart=on-failure
+TimeoutStopSec=30
+# Grafikkarte zum Umwandeln
+#SupplementaryGroups=render video
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,53 @@
+# JellySwarm mit Caddy davor. Vorher .env.beispiel als .env ablegen und anpassen, dann: docker compose up -d
+# Wer von Jellyfin 12.4 kommt, setzt CONFIG und CACHE auf die vorhandenen Ordner; mehr ist nicht nötig.
+name: jellyswarm
+
+services:
+  jellyswarm:
+    image: git.3dns.eu/dom1nic/jellyswarm:nightly # x64 und arm64
+    restart: unless-stopped
+    user: ${BENUTZER:-1000:1000} # muss die Medien lesen und CONFIG und CACHE beschreiben dürfen
+    environment:
+      JELLYFIN_PublishedServerUrl: https://${DOMAIN:?}
+    volumes:
+      - ${CONFIG:-./config}:/config
+      - ${CACHE:-./cache}:/cache
+      - ${MEDIEN:?}:/medien:ro
+    ports:
+      - 8096:8096 # für Geräte im Heimnetz ohne Umweg über Caddy
+      - 7359:7359/udp # damit Clients den Server im Heimnetz von selbst finden
+    # Umwandeln mit Intel oder AMD: Gerät durchreichen, GRUPPE_RENDER ist die Nummer aus „getent group render“
+    #devices:
+    #  - /dev/dri:/dev/dri
+    #group_add:
+    #  - "${GRUPPE_RENDER}"
+    networks:
+      - innen
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?}
+      JELLYSWARM: jellyswarm:8096
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    ports:
+      - 80:80
+      - 443:443
+      - 443:443/udp # HTTP/3
+    networks:
+      innen:
+        ipv4_address: 172.30.96.2 # diese Adresse in JellySwarm als „Bekannte Proxys“ eintragen
+
+networks:
+  innen:
+    ipam:
+      config:
+        - subnet: 172.30.96.0/24
+          gateway: 172.30.96.1
+          ip_range: 172.30.96.128/25 # für alle anderen, damit die Adresse von Caddy frei bleibt
+
+volumes:
+  caddy:

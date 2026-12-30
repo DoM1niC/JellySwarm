@@ -147,6 +147,8 @@ var plugins = []plugin{
 		text: "Get metadata for movies and other video content from TheMovieDb.", pages: [][2]string{{"TMDb", "tmdb.html"}}, fresh: freshTmdb},
 	{id: dto.MustID("1d5e8a4c7b3f4e0a9c62f0b7a3d94e21"), name: "Verbundene Server", version: bundled, text: "Zeigt die Bibliotheken anderer Jellyfin-Server.",
 		pages: [][2]string{{"Verbundene Server", "remote.html"}}, category: "Administration", publisher: "3DNS", menu: "dns"},
+	{id: dto.MustID("7c0b2f5e9a134d68b1e74f6d2a85c390"), name: "Verwaltung und Statistik", version: bundled, text: "Wiedergabestatistik und alle Einstellungen des Servers in einer eigenen Oberfläche unter /admin.",
+		pages: [][2]string{{"Verwaltung und Statistik", "admin.html"}}, category: "Administration", publisher: "3DNS", menu: "insights"},
 }
 
 func pluginByFile(name string) *plugin {

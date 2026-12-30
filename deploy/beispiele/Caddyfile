@@ -1,0 +1,33 @@
+# JellySwarm hinter Caddy, das Zertifikat holt Caddy selbst.
+#
+#   DOMAIN      Name des Servers, sonst media.example.org
+#   JELLYSWARM  Adresse des Servers, sonst 127.0.0.1:8096
+#
+# Danach in JellySwarm unter /admin/settings/network die Adresse von Caddy als „Bekannte Proxys“ eintragen und neu starten.
+# Ohne das gelten alle Zugriffe als solche von Caddy.
+{$DOMAIN:media.example.org} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+
+	# Die Verwaltung nur aus dem eigenen Netz. Das sperrt die Oberfläche; die Schnittstelle dahinter verlangt ohnehin
+	# einen angemeldeten Administrator.
+	#@verwaltung {
+	#	path /admin /admin/*
+	#	not remote_ip private_ranges
+	#}
+	#respond @verwaltung 403
+
+	# WebSockets, Teilabrufe und die Angaben X-Forwarded-For/-Proto/-Host gehen ohne weiteres Zutun mit.
+	reverse_proxy {$JELLYSWARM:127.0.0.1:8096}
+}
+
+# Unter einem Unterpfad statt eines eigenen Namens: in JellySwarm als „Vorsatz“ /jellyfin eintragen, die Verwaltung liegt
+# dann unter /jellyfin/admin. In den Block der Seite gehört:
+#
+#	redir /jellyfin /jellyfin/
+#	reverse_proxy /jellyfin/* 127.0.0.1:8096

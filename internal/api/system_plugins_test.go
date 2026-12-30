@@ -30,7 +30,7 @@ func TestPlugins(t *testing.T) {
 	if err := json.Unmarshal(b, &original); err != nil {
 		t.Fatal(err)
 	}
-	if len(l) != len(original)+3 {
+	if len(l) != len(original)+4 {
 		t.Error(len(l), "Plugins")
 	}
 	for _, o := range original {
@@ -67,7 +67,7 @@ func TestPlugins(t *testing.T) {
 	}
 	// DashboardControllerTests
 	e.do(404, "GET", "/web/ConfigurationPage?name=ThisPageDoesntExists", "", "")
-	if e.do(200, "GET", "/web/ConfigurationPages?enableInMainMenu=true", e.tok, "", &seiten); len(seiten) != 1 || seiten[0].Name != "Verbundene Server" {
+	if e.do(200, "GET", "/web/ConfigurationPages?enableInMainMenu=true", e.tok, "", &seiten); len(seiten) != 2 || seiten[0].Name != "Verbundene Server" || seiten[1].Name != "Verwaltung und Statistik" {
 		t.Errorf("Menü: %+v", seiten)
 	}
 	if _, h, _ := call(t, e.h, "GET", "/web/ConfigurationPage?name=TMDb", "", ""); !strings.HasPrefix(h.Get("Content-Type"), "text/html") {

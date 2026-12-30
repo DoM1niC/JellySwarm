@@ -136,6 +136,8 @@ func TestWege(t *testing.T) {
 		{"GET", "/videos/abc/hls1/main/0.mp4", "/Videos/{itemId}/hls1/{playlistId}/{segmentId}.{container}"},
 		{"GET", "/Videos/a/b/Subtitles/3/0/Stream.vtt", "/Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/{routeStartPositionTicks}/Stream.{routeFormat}"},
 		{"GET", "/Artists/AC%2FDC", "/Artists/{name}"},
+		{"GET", "/System/Configuration/branding", "/System/Configuration/{key}"},
+		{"POST", "/System/Configuration/branding", "/System/Configuration/Branding"},
 	} {
 		if r, _, _ := s.routes.lookup(x.methode, x.pfad); r == nil || r.Path != x.weg {
 			t.Errorf("%s: %+v", x.pfad, r)

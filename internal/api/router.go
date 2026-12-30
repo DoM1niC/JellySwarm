@@ -144,29 +144,30 @@ func (n *node) add(r *route) error {
 	return nil
 }
 
-// find liefert den Knoten zum Pfad und die Werte der Platzhalter.
-func (n *node) find(teile []string, werte []string) (*node, []string) {
+// find liefert den Knoten zum Pfad und die Werte der Platzhalter. Mit methode zählen wie in ASP.NET nur Wege, die sie anbieten:
+// GET /System/Configuration/branding geht an {key}, obwohl es /Branding für POST gibt.
+func (n *node) find(teile []string, werte []string, methode string) (*node, []string) {
 	if len(teile) == 0 {
-		if n.methods == nil {
+		if n.methods == nil || methode != "" && n.methods[methode] == nil {
 			return nil, nil
 		}
 		return n, werte
 	}
 	t, rest := teile[0], teile[1:]
 	if f := n.fest[strings.ToLower(t)]; f != nil {
-		if g, w := f.find(rest, werte); g != nil {
+		if g, w := f.find(rest, werte, methode); g != nil {
 			return g, w
 		}
 	}
 	for _, m := range n.mixed {
 		if x := m.re.FindStringSubmatch(t); x != nil {
-			if g, w := m.next.find(rest, append(werte[:len(werte):len(werte)], x[1:]...)); g != nil {
+			if g, w := m.next.find(rest, append(werte[:len(werte):len(werte)], x[1:]...), methode); g != nil {
 				return g, w
 			}
 		}
 	}
 	if n.param != nil && t != "" {
-		return n.param.find(rest, append(werte[:len(werte):len(werte)], t))
+		return n.param.find(rest, append(werte[:len(werte):len(werte)], t), methode)
 	}
 	return nil, nil
 }
@@ -185,14 +186,14 @@ func (n *node) lookup(methode, escaped string) (*route, map[string]string, int) 
 		}
 		teile[i] = u
 	}
-	g, werte := n.find(teile, nil)
+	g, werte := n.find(teile, nil, methode)
 	if g == nil {
+		if g, _ = n.find(teile, nil, ""); g != nil {
+			return nil, nil, http.StatusMethodNotAllowed
+		}
 		return nil, nil, http.StatusNotFound
 	}
 	r := g.methods[methode]
-	if r == nil {
-		return nil, nil, http.StatusMethodNotAllowed
-	}
 	m := make(map[string]string, len(werte))
 	for i, w := range werte {
 		m[r.names[i]] = w

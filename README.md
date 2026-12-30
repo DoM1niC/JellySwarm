@@ -12,7 +12,21 @@ mit denselben Daten jederzeit wieder übernehmen.
   Titel direkt vom anderen Server, wenn der erreichbar ist, sonst durch diesen (Modus automatisch, direkt oder Proxy). Direkt bei einer Umwandlung geht es nur, wenn
   dort ebenfalls JellySwarm läuft; die Gegenseite gibt dann eine Karte aus, die nur für einen Titel und zwölf Stunden gilt.
 - **Beliebig viele Server mit einem Schlüssel verbinden**, siehe unten.
+- **Verwaltung und Statistik unter `/admin`**, siehe unten.
 - **PostgreSQL** statt SQLite, siehe unten.
+
+## Verwaltung und Statistik
+`http://<server>:8096/admin` öffnet neben der gewohnten Weboberfläche eine zweite für Administratoren (im Dashboard unter Plugins → „Verwaltung und Statistik“).
+Wer in der Weboberfläche angemeldet ist, ist es auch dort. Jede Seite hat eine eigene Adresse, etwa `/admin/settings/network` oder `/admin/stats`.
+- **Übersicht:** was gerade läuft und auf welchem Weg, Auslastung, Speicherplatz, letzte Ereignisse.
+- **Statistik:** welcher Film und welche Serie wie oft, wie lange und von wem gesehen wurde, ob zu Ende oder nur angebrochen und bis wohin; dazu Zeiten, Programme, Umwandlungen
+  mit Grund, nie Gesehenes und CSV zum Mitnehmen.
+- **Alle Einstellungen des Servers,** die etwas bewirken: Benutzer und Rechte, Bibliotheken und Anbieter, Umwandlung, Netzwerk, LDAP, SSO, verbundene Server, Aufgaben, Protokolle,
+  API-Schlüssel, Sicherungen, Neustart. Strg+K sucht darin.
+
+Als zu Ende gesehen gilt ein Titel, wenn er bis zur Marke unter Einstellungen → Wiedergabe → „Gesehen ab“ lief und mindestens 40 % davon wirklich abgespielt wurden; Vorspulen reicht also nicht.
+Beim ersten Start werden frühere Wiedergaben aus dem Plugin „Playback Reporting“ und dem Aktivitätsprotokoll übernommen. Die Aufzeichnung lässt sich abschalten, je Benutzer auslassen,
+zeitlich begrenzen und löschen (Einstellungen → Statistik). Sie liegt in der eigenen Tabelle `InstantPlaybacks`, das Original übergeht sie.
 
 ## Server verbinden
 Dashboard → Plugins → Verbundene Server:
@@ -29,9 +43,24 @@ Danach sieht jeder Server die Bibliotheken aller anderen, auch untereinander. Wa
 Zwischen Servern über das Internet nur `https://` verwenden: Nach dem Verbinden steht der Zugang wie bei jedem Jellyfin-Client in den Anfragen.
 
 ## Installieren
-Bei jedem Push auf `main` entsteht der Stand „nightly“ neu und ersetzt den vorigen, für x64 und arm64:
-- **Docker:** `git.3dns.eu/dom1nic/jellyswarm:nightly` statt `jellyfin/jellyfin:12.4`, sonst bleibt alles gleich.
-- **Ohne Docker:** das Programm aus dem Release [nightly](https://git.3dns.eu/dom1nic/JellySwarm/releases/tag/nightly). Dazu gehören `jellyfin-ffmpeg` und `jellyfin-web` (`--ffmpeg`, `--webdir`).
+Bei jedem Push auf `main` entsteht der Stand „nightly“ neu und ersetzt den vorigen, für **x64 und arm64**:
+- **Docker:** `git.3dns.eu/dom1nic/jellyswarm:nightly` statt `jellyfin/jellyfin:12.4`, sonst bleibt alles gleich. Docker wählt die passende Plattform selbst.
+- **Ohne Docker:** `jellyswarm-linux-x64.tar.gz` oder `jellyswarm-linux-arm64.tar.gz` aus dem Release [nightly](https://git.3dns.eu/dom1nic/JellySwarm/releases/tag/nightly).
+  Dazu gehören `jellyfin-ffmpeg` und `jellyfin-web` (`--ffmpeg`, `--webdir`).
+
+Vorlagen in [`deploy/beispiele`](deploy/beispiele):
+
+| Datei | Zweck |
+|---|---|
+| `compose.yaml`, `.env.beispiel` | JellySwarm mit Caddy davor, Zertifikat inbegriffen |
+| `compose.postgres.yaml` | dazu PostgreSQL |
+| `Caddyfile` | Caddy, im Container wie direkt auf dem Rechner |
+| `nginx.conf` | nginx |
+| `jellyswarm.conf` | JellySwarm im Dienst des Debian- oder Ubuntu-Pakets `jellyfin`; Löschen der Datei führt zurück zum Original |
+| `jellyswarm.service` | eigener systemd-Dienst ohne dieses Paket |
+
+Hinter Caddy oder nginx gehört dessen Adresse unter `/admin/settings/network` in „Bekannte Proxys“ (danach neu starten). Sonst hält der Server alle Zugriffe für solche des Proxys, und
+Regeln für Heimnetz und Internet greifen falsch. Caddyfile und nginx.conf zeigen auch, wie `/admin` nur aus dem Heimnetz erreichbar ist.
 
 ## Starten
 Wie das Original: gleiche Schalter (`--datadir`, `--configdir` …) und Umgebungsvariablen (`JELLYFIN_DATA_DIR` …). Das `Dockerfile` setzt auf `jellyfin/jellyfin:12.4` auf und
