@@ -174,7 +174,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
     const plain = address => String(address || '').toLowerCase().replace(/\/+$/, '');
     const isHere = s => s && [s.ManualAddress, s.LocalAddress, s.RemoteAddress].some(a => a && plain(a) === plain(server));
 
-    const request = { deviceId, deviceName: deviceName(), appName: manage ? 'Verwaltung' : target === 'app' ? 'JellySwarm Web' : 'Jellyfin Web', appVersion: manage ? '1.0' : {{.Version}}, data: {{.Code}} };
+    const request = { deviceId, deviceName: deviceName(), appName: manage ? 'Verwaltung' : target === 'app' ? (localStorage.getItem('js.client') === 'desktop' ? 'JellySwarm Desktop' : 'JellySwarm Web') : 'Jellyfin Web', appVersion: manage ? '1.0' : {{.Version}}, data: {{.Code}} };
     const post = async (path, token) => {
         const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
         if (token) {
