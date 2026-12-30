@@ -34,8 +34,19 @@ Als zu Ende gesehen gilt ein Titel, wenn er bis zur Marke unter Einstellungen �
 Beim ersten Start werden frühere Wiedergaben aus dem Plugin „Playback Reporting“ und dem Aktivitätsprotokoll übernommen. Die Aufzeichnung lässt sich abschalten, je Benutzer auslassen,
 zeitlich begrenzen und löschen (Einstellungen → Statistik). Sie liegt in der eigenen Tabelle `InstantPlaybacks`, das Original übergeht sie.
 
+![Statistik in der Verwaltung](docs/statistik.webp)
+
+## Problemmeldungen
+In der neuen Oberfläche hat jeder Titel im Menü „…“ den Punkt „Problem melden“ (Bild, Ton, Untertitel, Wiedergabe, Angaben, fehlende Folge, Anderes), im Abspieler steht die laufende Stelle gleich dabei. Unter
+`/admin/reports` lassen sich Meldungen filtern, beantworten und erledigen; wie viele offen sind, steht im Menü. Antwort und Stand liest der Benutzer unter Einstellungen → Meldungen. Über die Schnittstelle:
+`/Instant/Me/Reports` (eigene) und `/Instant/Reports` (alle, nur Verwaltung). Gespeichert wird in der eigenen Tabelle `InstantReports`.
+
+![Eine Meldung bearbeiten](docs/meldung.webp)
+
 ## Neue Oberfläche und Desktop-App
 `http://<server>:8096/app/` öffnet die eigene Oberfläche, die gewohnte bleibt unter `/web/`. Was beim Aufruf der bloßen Adresse kommt, steht unter `/admin/settings/branding` („Die Adresse des Servers öffnet“).
+Mit „Neue Oberfläche“ führen dort auch Lesezeichen und geteilte Links auf `/web/` hin: Sie öffnen denselben Titel, und wer im Browser angemeldet war, bleibt es (über Quick Connect). Die Jellyfin-Apps, die `/web/`
+in ihr eigenes Fenster laden (Android, iPhone, Windows, Mac, Linux, Xbox, LG), bekommen weiter die gewohnte Oberfläche; im Browser geht das mit `/web/?classic=1`.
 Sie steckt im Docker-Abbild und in den Paketen ohne Docker (Ordner `jellyswarm-web` neben dem Programm; anderer Ort: `INSTANT_APP_DIR` oder `--appdir`). Quelltext und die Apps für Windows, macOS und
 Linux (x64 und arm64): [JellySwarm_webclient](https://git.3dns.eu/dom1nic/JellySwarm_webclient).
 
