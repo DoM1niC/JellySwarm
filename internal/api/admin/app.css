@@ -317,7 +317,10 @@ dialog input[type=search] + .folders { margin-top: .5rem; }
 .login img { width: 48px; height: 48px; }
 .login h1 { font-size: 1.35rem; }
 .login p { font-size: .92rem; }
-.login p:empty { display: none; }
+.login p:empty, .login .sso:empty { display: none; }
+.login .sso { display: grid; gap: .6rem; }
+.login .or { display: flex; align-items: center; gap: .7rem; color: var(--soft); }
+.login .or::before, .login .or::after { content: ''; flex: 1; border-top: 1px solid var(--line2); }
 
 @media (max-width: 900px) {
   #app:has(> aside) { display: block; }

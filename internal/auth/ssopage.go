@@ -12,7 +12,7 @@ import (
 // Server, nie aus der Anfrage übernommen.
 type pageData struct {
 	Code, Provider, Username string
-	Linking                  bool
+	Linking, Manage          bool
 
 	Nonce, Lang, Base, Version, Message, Retry string
 	T                                          map[string]string
@@ -43,7 +43,7 @@ var englishErrors = []struct {
 }
 
 // fail zeigt einen Fehler. Einzelheiten stehen nur im Log.
-func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider string, err error) {
+func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider string, manage bool, err error) {
 	code, text := Status(err)
 	switch {
 	case errors.Is(err, errExpired):
@@ -56,7 +56,7 @@ func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider string, err 
 		text = "Diesen Anmeldedienst gibt es nicht"
 	}
 	s.Log.Warn("SSO-Anmeldung abgelehnt", "anbieter", clip(provider), "von", s.ClientIP(r), "grund", err)
-	d := pageData{Message: text + "."}
+	d := pageData{Message: text + ".", Manage: manage}
 	if pageLang(r) == "en" {
 		d.Message = pageTexts["en"]["failed"]
 		for _, e := range englishErrors {
@@ -68,6 +68,9 @@ func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider string, err 
 	}
 	if provider != "" {
 		d.Retry = s.BasePath + "/sso/OID/start/" + url.PathEscape(provider)
+		if manage {
+			d.Retry += "?manage=true"
+		}
 	}
 	s.page(w, r, code, d)
 }
@@ -96,7 +99,7 @@ func (s *SSO) page(w http.ResponseWriter, r *http.Request, code int, d pageData)
 }
 
 // Das Skript legt die Anmeldung so ab, wie jellyfin-web 12.4 sie beim Start liest: _deviceId2, jellyfin_credentials, user-<Nutzer>-<Server>
-// und enableAutoLogin. Beim Verknüpfen fragt es vorher: Sonst könnte ein untergeschobener Aufruf ein fremdes SSO-Konto anhängen.
+// und enableAutoLogin. Die Verwaltung bekommt eine eigene Anmeldung unter den Namen aus admin/js/core.js; die Weboberfläche bleibt, wie sie ist. Beim Verknüpfen fragt es vorher: Sonst könnte ein untergeschobener Aufruf ein fremdes SSO-Konto anhängen.
 var ssoPage = template.Must(template.New("sso").Parse(`<!DOCTYPE html>
 <html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SSO</title>
 <style nonce="{{.Nonce}}">
@@ -106,7 +109,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
 [hidden]{display:none}
 </style></head><body>
 <p id="message" role="status">{{if .Message}}{{.Message}}{{else}}{{.T.wait}}{{end}}</p>
-<p id="actions"{{if .Code}} hidden{{end}}>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a href="{{.Base}}/web/#/login?sso=0">{{.T.back}}</a></p>
+<p id="actions"{{if .Code}} hidden{{end}}>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a href="{{if .Manage}}{{.Base}}/admin/{{else}}{{.Base}}/web/#/login?sso=0{{end}}">{{.T.back}}</a></p>
 {{if .Code}}<noscript>{{.T.noscript}}</noscript>
 <script nonce="{{.Nonce}}">
 (async () => {
@@ -114,6 +117,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
     const t = {{.T}};
     const base = {{.Base}};
     const provider = {{.Provider}};
+    const manage = {{.Manage}};
     const server = location.origin + base;
     const message = document.getElementById('message');
     const fail = text => {
@@ -138,10 +142,11 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
     let deviceId;
     let store;
     try {
-        deviceId = localStorage.getItem('_deviceId2');
+        const key = manage ? 'instant_admin_device' : '_deviceId2';
+        deviceId = localStorage.getItem(key);
         if (!deviceId) {
             deviceId = btoa([navigator.userAgent, Date.now()].join('|')).replaceAll('=', '1');
-            localStorage.setItem('_deviceId2', deviceId);
+            localStorage.setItem(key, deviceId);
         }
         store = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
     } catch (err) {
@@ -151,7 +156,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
     const plain = address => String(address || '').toLowerCase().replace(/\/+$/, '');
     const isHere = s => s && [s.ManualAddress, s.LocalAddress, s.RemoteAddress].some(a => a && plain(a) === plain(server));
 
-    const request = { deviceId, deviceName: deviceName(), appName: 'Jellyfin Web', appVersion: {{.Version}}, data: {{.Code}} };
+    const request = { deviceId, deviceName: deviceName(), appName: manage ? 'Verwaltung' : 'Jellyfin Web', appVersion: manage ? '1.0' : {{.Version}}, data: {{.Code}} };
     const post = async (path, token) => {
         const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
         if (token) {
@@ -183,6 +188,13 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
             await post('Link/' + encodeURIComponent(provider) + '/' + encodeURIComponent(own.UserId), own.AccessToken);
         } else {
             const res = await post('Auth/' + encodeURIComponent(provider));
+            if (manage) {
+                localStorage.setItem('instant_admin', res.AccessToken);
+                const back = sessionStorage.getItem('instant_admin_back') || '';
+                sessionStorage.removeItem('instant_admin_back');
+                sessionStorage.removeItem('instant_admin_other');
+                return location.replace(back.startsWith(server + '/admin/') ? back : server + '/admin/');
+            }
             const isSame = s => s && (s.Id === res.ServerId || isHere(s));
             const old = store.Servers.find(isSame) || {};
             store.Servers = [{

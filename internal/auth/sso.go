@@ -252,14 +252,15 @@ func (s *SSO) idpSlot(ctx context.Context) (release func(), err error) {
 }
 
 func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath bool) {
+	manage, _ := strconv.ParseBool(r.URL.Query().Get("manage"))
 	c, err := s.provider(name)
 	if err != nil {
-		s.fail(w, r, "", err)
+		s.fail(w, r, "", manage, err)
 		return
 	}
-	l := login{provider: name, nonce: randomToken(), verifier: oauth2.GenerateVerifier(), newPath: newPath}
+	l := login{provider: name, nonce: randomToken(), verifier: oauth2.GenerateVerifier(), newPath: newPath, manage: manage}
 	if l.linking, _ = strconv.ParseBool(r.URL.Query().Get("isLinking")); l.linking {
-		l.newPath = c.NewPath // so ist die Adresse beim Anbieter eingetragen
+		l.newPath, l.manage = c.NewPath, false // so ist die Adresse beim Anbieter eingetragen
 	}
 	scheme, host := s.Origin(r)
 	short := "r"
@@ -270,13 +271,13 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 
 	release, err := s.idpSlot(r.Context())
 	if err != nil {
-		s.fail(w, r, name, err)
+		s.fail(w, r, name, l.manage, err)
 		return
 	}
 	defer release()
 	p, err := s.discover(r.Context(), c)
 	if err != nil {
-		s.fail(w, r, name, err)
+		s.fail(w, r, name, l.manage, err)
 		return
 	}
 	id, hash, ok := s.browser(r, c.scheme(scheme))
@@ -288,7 +289,7 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 	state := randomToken()
 	target, err := s.authURL(r.Context(), c, p, l, state)
 	if err != nil {
-		s.fail(w, r, name, err)
+		s.fail(w, r, name, l.manage, err)
 		return
 	}
 	s.logins.put(state, ownerOf(s.ClientIP(r)), l, s.now())
@@ -303,14 +304,15 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 func (s *SSO) redirect(w http.ResponseWriter, r *http.Request, name string) {
 	g, err := s.finish(r, name)
 	if err != nil {
-		s.fail(w, r, name, err)
+		s.fail(w, r, name, g != nil && g.manage, err)
 		return
 	}
 	code := randomToken()
 	s.grants.put(code, ownerOf(s.ClientIP(r)), *g, s.now())
-	s.page(w, r, http.StatusOK, pageData{Code: code, Provider: name, Linking: g.linking, Username: g.username})
+	s.page(w, r, http.StatusOK, pageData{Code: code, Provider: name, Linking: g.linking, Manage: g.manage, Username: g.username})
 }
 
+// finish prüft die Rückkehr vom Anbieter. Auch bei einem Fehler steht im Ergebnis, soweit bekannt, welche Anmeldung es war.
 func (s *SSO) finish(r *http.Request, name string) (*granted, error) {
 	c, err := s.provider(name)
 	if err != nil {
@@ -321,34 +323,35 @@ func (s *SSO) finish(r *http.Request, name string) (*granted, error) {
 	if !ok || l.provider != name || !s.sameBrowser(r, c, l.browser) {
 		return nil, errExpired
 	}
+	known := &granted{login: l}
 	release, err := s.idpSlot(r.Context())
 	if err != nil {
-		return nil, err
+		return known, err
 	}
 	defer release()
 	p, err := s.discover(r.Context(), c)
 	if err != nil {
-		return nil, err
+		return known, err
 	}
 	if iss := q.Get("iss"); iss != "" && iss != p.Issuer || iss == "" && p.IssInReply {
-		return nil, fmt.Errorf("%w: Antwort von falschem Aussteller %q", errIDP, clip(iss))
+		return known, fmt.Errorf("%w: Antwort von falschem Aussteller %q", errIDP, clip(iss))
 	}
 	if e := q.Get("error"); e != "" {
 		if e == "access_denied" {
-			return nil, fmt.Errorf("%w: beim Anbieter abgelehnt", ErrNotAllowed)
+			return known, fmt.Errorf("%w: beim Anbieter abgelehnt", ErrNotAllowed)
 		}
-		return nil, fmt.Errorf("%w: %q", errIDP, clip(e))
+		return known, fmt.Errorf("%w: %q", errIDP, clip(e))
 	}
 	if q.Get("code") == "" {
-		return nil, fmt.Errorf("%w: kein Code", errIDP)
+		return known, fmt.Errorf("%w: kein Code", errIDP)
 	}
 	claims, err := s.redeem(r.Context(), c, p, l, q.Get("code"))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errIDP, err)
+		return known, fmt.Errorf("%w: %w", errIDP, err)
 	}
 	g, ok := c.evaluate(claims)
 	if !ok {
-		return nil, fmt.Errorf("%w: %q hat keine passende Rolle", ErrNotAllowed, clip(g.username))
+		return known, fmt.Errorf("%w: %q hat keine passende Rolle", ErrNotAllowed, clip(g.username))
 	}
 	return &granted{l, g, p.host}, nil
 }
@@ -406,6 +409,14 @@ func (s *SSO) auth(w http.ResponseWriter, r *http.Request, name string) error {
 	s.avatar(ctx, u, g)
 	if err := users.LoginSucceeded(ctx, u.ID, true); err != nil {
 		return err
+	}
+	if g.manage { // erst jetzt, denn die Rechte hat gerade der Anbieter vergeben
+		if u, err = users.ByID(ctx, u.ID); err != nil {
+			return err
+		}
+		if u == nil || !u.IsAdmin {
+			return ErrNoAdmin
+		}
 	}
 	res, err := s.CreateSession(ctx, u.ID, in.AppName, in.DeviceName, in.DeviceID, in.AppVersion)
 	if err != nil {

@@ -170,6 +170,7 @@ type login struct {
 	provider, nonce, verifier, redirectURI string
 	browser                                [32]byte // Hash des Cookies
 	linking, newPath                       bool
+	manage                                 bool // kommt von /admin und geht dorthin zurück
 }
 
 func (p *idp) oauth(c *OidConfig, redirectURI string) *oauth2.Config {

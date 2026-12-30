@@ -451,6 +451,36 @@ func TestSSOAdmin(t *testing.T) {
 	}
 }
 
+// Anmeldung von /admin aus: nur für Administratoren, und die Seite führt dorthin zurück.
+func TestSSOManage(t *testing.T) {
+	t.Parallel()
+	e := newSSOEnv(t, func(c *OidConfig) { c.EnableAuthorization, c.AdminRoles = true, []string{"Admins"} })
+	const start = "/jellyfin/sso/OID/start/3DNS?manage=true"
+	b := e.browser()
+	st, code, page := e.login(b, start)
+	if st != 200 || !strings.Contains(page, "const manage =  true ;") || !strings.Contains(page, `href="/jellyfin/admin/"`) {
+		t.Fatal(st, page)
+	}
+	if st, body := e.call(b, http.MethodPost, "/jellyfin/sso/OID/Auth/3DNS", "", device(code)); st != 403 || !strings.Contains(body, ErrNoAdmin.Error()) || strings.Contains(body, "token-") {
+		t.Error("ohne Rolle:", st, body)
+	}
+	if st, code, _ = e.login(b, "/jellyfin/sso/OID/start/3DNS"); st != 200 {
+		t.Fatal(st)
+	}
+	if st, _ := e.call(b, http.MethodPost, "/jellyfin/sso/OID/Auth/3DNS", "", device(code)); st != 200 {
+		t.Error("die Mediathek bleibt für alle offen:", st)
+	}
+	e.idp.claims["groups"] = []string{"Warez", "Admins"} // zählt sofort, auch wenn das Konto bisher keine Rechte hatte
+	_, code, _ = e.login(b, start)
+	if st, body := e.call(b, http.MethodPost, "/jellyfin/sso/OID/Auth/3DNS", "", device(code)); st != 200 || !strings.Contains(body, "token-") {
+		t.Error("mit Rolle:", st, body)
+	}
+	e.idp.claims["groups"] = []string{"Andere"}
+	if st, _, page = e.login(b, start); st != 403 || !strings.Contains(page, `href="/jellyfin/sso/OID/start/3DNS?manage=true"`) || !strings.Contains(page, `href="/jellyfin/admin/"`) {
+		t.Error(st, page)
+	}
+}
+
 // Nichts aus Anfrage oder Anbieter darf als Markup oder Skript auf die Seite.
 func TestSSOPage(t *testing.T) {
 	t.Parallel()
@@ -469,7 +499,7 @@ func TestSSOPage(t *testing.T) {
 	w = httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "http://boese.test/", nil)
 	r.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	s.fail(w, r, evil, fmt.Errorf("%w: %s", errIDP, evil))
+	s.fail(w, r, evil, false, fmt.Errorf("%w: %s", errIDP, evil))
 	body = w.Body.String()
 	if strings.Contains(body, "<img") || strings.Contains(body, "boese") || !strings.Contains(body, "did not respond") || !strings.Contains(body, `href="/jf/web/#/login?sso=0"`) {
 		t.Error(body)

@@ -1,5 +1,5 @@
 // Gerüst: Anmeldung, Menü, Wege und Suche. Jede Seite ist ein Modul mit einer Funktion, die ein Element liefert.
-import { api, avatar, button, dialog, failed, findToken, fmt, forget, h, href, icon, root, session, signIn, signOut, toast, ask, ApiError } from './core.js';
+import { api, avatar, button, dialog, failed, findToken, fmt, forget, h, href, icon, root, session, signIn, signOut, ssoProviders, ssoReturn, ssoStart, toast, ask, ApiError } from './core.js';
 import { hideTip } from './charts.js';
 import { index as settingsIndex, pages as settingsPages } from './settings.js';
 
@@ -145,7 +145,7 @@ function login(note) {
   document.title = 'Anmelden · Verwaltung';
   const name = h('input', { type: 'text', autocomplete: 'username', required: true, autofocus: true }), password = h('input', { type: 'password', autocomplete: 'current-password' });
   const send = button('Anmelden', null, { kind: 'primary', type: 'submit' });
-  const error = h('p', { class: 'bad-text', role: 'alert' }, note);
+  const error = h('p', { class: 'bad-text', role: 'alert' }, note), sso = h('div', { class: 'sso' });
   app.replaceChildren(h('div', { class: 'login' }, h('form', { class: 'card', onsubmit: async (e) => {
     e.preventDefault();
     send.disabled = true;
@@ -157,7 +157,8 @@ function login(note) {
     }
   } }, h('img', { src: 'icon.svg', alt: '' }), h('h1', {}, session.info?.ServerName ?? 'Verwaltung'), h('p', { class: 'muted' }, 'Verwaltung – nur für Administratoren'), error,
     h('label', { class: 'stack' }, h('span', {}, 'Benutzername'), name), h('label', { class: 'stack' }, h('span', {}, 'Passwort'), password), send,
-    h('p', { class: 'muted' }, 'Anmeldung mit SSO: zuerst in der ', h('a', { href: href('web/'), onclick: () => sessionStorage.removeItem('instant_admin_other') }, 'Mediathek'), ' anmelden, danach hierher zurückkehren.'))));
+    sso, h('p', { class: 'muted' }, h('a', { href: href('web/'), onclick: () => sessionStorage.removeItem('instant_admin_other') }, 'Zur Mediathek')))));
+  ssoProviders().then((l) => l.length && sso.replaceChildren(h('p', { class: 'or' }, 'oder'), ...l.map((n) => h('a', { class: 'button', href: ssoStart(n), onclick: ssoReturn }, `Mit ${n} anmelden`))));
 }
 
 async function start() {

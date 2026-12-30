@@ -16,6 +16,7 @@ var (
 	ErrRemoteDenied         = errors.New("Das Konto darf sich nur aus dem lokalen Netz anmelden")
 	ErrScheduleDenied       = errors.New("Das Konto darf sich zu dieser Zeit nicht anmelden")
 	ErrNotAllowed           = errors.New("Keine Berechtigung")
+	ErrNoAdmin              = errors.New("Dieses Konto darf den Server nicht verwalten")
 	ErrNoProvider           = errors.New("Für das Konto ist keine nutzbare Anmeldeart hinterlegt")
 	ErrAccountConflict      = errors.New("Es gibt schon ein Konto mit diesem Namen, das sich anders anmeldet")
 	ErrCreationDisabled     = errors.New("Für diese Anmeldung gibt es kein Konto, und neue Konten werden nicht automatisch angelegt")
@@ -45,6 +46,7 @@ var statusCodes = []struct {
 	{ErrRemoteDenied, http.StatusForbidden},
 	{ErrScheduleDenied, http.StatusForbidden},
 	{ErrNotAllowed, http.StatusForbidden},
+	{ErrNoAdmin, http.StatusForbidden},
 	{ErrAccountConflict, http.StatusForbidden},
 	{ErrPasswordUnsupported, http.StatusForbidden},
 	{ErrDirectoryBusy, http.StatusTooManyRequests},

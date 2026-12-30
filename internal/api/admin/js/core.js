@@ -164,6 +164,12 @@ export async function signIn(name, password) {
   localStorage.setItem(own, r.AccessToken);
 }
 
+// Die eingeschalteten SSO-Anbieter und die Adresse, unter der man sich dort anmeldet. Zurück geht es auf die Seite, die gerade offen ist;
+// die Anmeldung legt internal/auth/ssopage.go unter denselben Namen ab.
+export const ssoProviders = () => api.get('sso/OID/GetNames').then((l) => (Array.isArray(l) ? l : []), () => []);
+export const ssoStart = (name) => href('sso/OID/start/' + encodeURIComponent(name), { manage: true });
+export const ssoReturn = () => sessionStorage.setItem(own + '_back', location.href);
+
 export async function signOut() {
   if (session.borrowed) sessionStorage.setItem(own + '_other', '1'); // die Web-Oberfläche bleibt angemeldet
   else {
