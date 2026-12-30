@@ -14,6 +14,7 @@ mit denselben Daten jederzeit wieder übernehmen. [So geht der Wechsel.](MIGRATI
 - **Beliebig viele Server mit einem Schlüssel verbinden**, siehe unten.
 - **Verwaltung und Statistik unter `/admin`**, siehe unten.
 - **Anzeigenamen aus LDAP und SSO:** Benutzer erscheinen mit vollem Namen (`displayName` bzw. `name`), angemeldet wird sich weiter mit dem Benutzernamen. Unter `/admin/users` lässt sich der Name ändern.
+- **Eigene Oberfläche unter `/app`** im Stil der Apple-TV-App, dazu Apps für Windows, macOS und Linux, siehe unten.
 - **PostgreSQL** statt SQLite, siehe unten.
 
 ## Verwaltung und Statistik
@@ -32,6 +33,11 @@ Auch ohne Verwaltungsrecht gibt es für jeden Angemeldeten: die eigene Statistik
 Als zu Ende gesehen gilt ein Titel, wenn er bis zur Marke unter Einstellungen → Wiedergabe → „Gesehen ab“ lief und mindestens 40 % davon wirklich abgespielt wurden; Vorspulen reicht also nicht.
 Beim ersten Start werden frühere Wiedergaben aus dem Plugin „Playback Reporting“ und dem Aktivitätsprotokoll übernommen. Die Aufzeichnung lässt sich abschalten, je Benutzer auslassen,
 zeitlich begrenzen und löschen (Einstellungen → Statistik). Sie liegt in der eigenen Tabelle `InstantPlaybacks`, das Original übergeht sie.
+
+## Neue Oberfläche und Desktop-App
+`http://<server>:8096/app/` öffnet die eigene Oberfläche, die gewohnte bleibt unter `/web/`. Was beim Aufruf der bloßen Adresse kommt, steht unter `/admin/settings/branding` („Die Adresse des Servers öffnet“).
+Sie steckt im Docker-Abbild und in den Paketen ohne Docker (Ordner `jellyswarm-web` neben dem Programm; anderer Ort: `INSTANT_APP_DIR` oder `--appdir`). Quelltext und die Apps für Windows, macOS und
+Linux (x64 und arm64): [JellySwarm_webclient](https://git.3dns.eu/dom1nic/JellySwarm_webclient).
 
 ## Server verbinden
 Dashboard → Plugins → Verbundene Server:
@@ -76,6 +82,7 @@ Wie das Original: gleiche Schalter (`--datadir`, `--configdir` …) und Umgebung
 | Variable | Bedeutung |
 |---|---|
 | `INSTANT_DATABASE_URL` | `postgres://…` statt `jellyfin.db` |
+| `INSTANT_APP_DIR` | Ordner der eigenen Oberfläche, sonst `jellyswarm-web` neben dem Programm |
 | `INSTANT_LOG_LEVEL` | `debug`, `info`, `warn`, `error` |
 | `INSTANT_SLOW_QUERY` | Abfragen ab dieser Dauer protokollieren, z. B. `50ms` |
 
@@ -98,11 +105,11 @@ Gebaut und getestet wird auf `ms-s1-max` in Wegwerf-Containern:
 | `test/rueckweg/start.sh` | prüft, dass das Original die Daten danach übernehmen kann |
 
 ## Ausrollen auf dem NAS
-`scripts/nas.sh` baut, überträgt und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit; danach auf dem NAS `SOFORT=1 ./umstellen.sh <abbild>`, wenn es nicht warten soll). Vorher werden Datenbank und Einstellungen nach
+`scripts/nas.sh` holt das fertige Abbild aus der Registry (es muss zum aktuellen Commit gehören) und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit; danach auf dem NAS `SOFORT=1 ./umstellen.sh <abbild>`, wenn es nicht warten soll). Vorher werden Datenbank und Einstellungen nach
 `/opt/jellyfin/backup-vor-instant-…` gesichert; stimmt danach etwas nicht, kommt der alte Stand von selbst zurück. Verlauf: `/var/log/jellyfin-instant.log`.
 Alte Sicherungen (je etwa 600 MB) räumt niemand weg.
 
-Zurück zum Original, auf dem NAS:
+Zurück zum Original, auf dem NAS (das Abbild `jellyfin/jellyfin:12.4` wird dabei geladen):
 - `/opt/jellyfin/instant/zurueck.sh` – Daten bleiben, auch die Fortschritte seit der Umstellung
 - `/opt/jellyfin/instant/zurueck.sh /opt/jellyfin/backup-vor-instant-…` – mit dem Stand der Sicherung
 

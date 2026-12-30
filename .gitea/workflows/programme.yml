@@ -58,7 +58,7 @@ jobs:
             --cache-from "type=registry,ref=$CACHE" --target programme --output type=local,dest=programme
           mkdir pakete
           for a in amd64:x64 arm64:arm64; do
-            tar -czf "pakete/jellyswarm-linux-${a#*:}.tar.gz" --owner 0 --group 0 -C "programme/linux_${a%:*}" instant-server
+            tar -czf "pakete/jellyswarm-linux-${a#*:}.tar.gz" --owner 0 --group 0 -C "programme/linux_${a%:*}" instant-server jellyswarm-web
           done
           ls -l pakete
 
