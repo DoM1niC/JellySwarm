@@ -81,3 +81,27 @@ CREATE TABLE IF NOT EXISTS "InstantPlaybacks" (
 CREATE INDEX IF NOT EXISTS "IX_InstantPlaybacks_DateStarted" ON "InstantPlaybacks" ("DateStarted");
 CREATE INDEX IF NOT EXISTS "IX_InstantPlaybacks_ItemId_UserId" ON "InstantPlaybacks" ("ItemId", "UserId");
 CREATE INDEX IF NOT EXISTS "IX_InstantPlaybacks_SeriesId" ON "InstantPlaybacks" ("SeriesId");
+CREATE TABLE IF NOT EXISTS "InstantReports" (
+    "Id" TEXT NOT NULL PRIMARY KEY,
+    "UserId" TEXT NOT NULL,
+    "ItemId" TEXT NOT NULL,
+    "SeriesId" TEXT NOT NULL,
+    "Kind" TEXT NOT NULL,
+    "Name" TEXT NOT NULL,
+    "SeriesName" TEXT NOT NULL,
+    "Season" INTEGER NULL,
+    "Episode" INTEGER NULL,
+    "Reason" TEXT NOT NULL,
+    "Text" TEXT NOT NULL,
+    "PositionTicks" INTEGER NULL,
+    "Client" TEXT NOT NULL,
+    "Device" TEXT NOT NULL,
+    "Detail" TEXT NOT NULL,
+    "Status" TEXT NOT NULL,
+    "Answer" TEXT NOT NULL,
+    "HandledById" TEXT NOT NULL,
+    "DateCreated" TEXT NOT NULL,
+    "DateUpdated" TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "IX_InstantReports_DateCreated" ON "InstantReports" ("DateCreated");
+CREATE INDEX IF NOT EXISTS "IX_InstantReports_ItemId" ON "InstantReports" ("ItemId");

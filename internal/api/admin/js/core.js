@@ -44,6 +44,7 @@ const icons = {
   pause: 'M8 5v14M16 5v14',
   stop: 'M6 6h12v12H6z',
   chat: 'M4 4h16v12H9l-5 4.500z',
+  flag: 'M5 21V4M5 4.500c4-2.500 8 2.500 14 0V14c-6 2.500-10-2.500-14 0',
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
   trash: 'M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5',

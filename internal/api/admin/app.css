@@ -78,6 +78,8 @@ aside nav a, .subnav a, .plain { display: flex; align-items: center; gap: .7rem;
 aside nav a .icon, .plain > .icon { width: 30px; height: 30px; padding: 7px; border-radius: 50%; background: var(--fill); transition: transform .25s var(--ease), color .18s, background-color .18s; }
 .subnav a .icon { color: var(--soft); }
 aside nav a .icon, .plain .icon { color: inherit; }
+aside nav .count { margin-left: auto; min-width: 22px; padding: 0 .4rem; border-radius: 99px; background: var(--warn-soft); color: var(--warn); font-size: .78rem; font-weight: 650; line-height: 22px; text-align: center; }
+aside nav a[aria-current] .count { background: none; color: inherit; }
 aside nav a:hover, .subnav a:hover, a.plain:hover { background: var(--hover); text-decoration: none; }
 aside nav a[aria-current] { color: var(--pill-ink); }
 .subnav a[aria-current] { color: var(--text); }
@@ -328,6 +330,10 @@ tr.click:hover td { background: var(--hover); }
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem 1.5rem; }
 .facts dt { color: var(--soft); }
 .facts dd { overflow-wrap: anywhere; }
+.report { display: flex; gap: 1rem; margin-bottom: 1rem; } .report .poster { width: 74px; height: 111px; } .report > div:last-child { flex: 1; min-width: 0; display: grid; gap: .5rem; align-content: start; }
+.report ~ .buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0; } .report ~ .note { margin: .8rem 0; } .report ~ .stack { margin-top: .8rem; }
+.said { white-space: pre-wrap; overflow-wrap: anywhere; }
+.problem { max-width: 34rem; } .problem small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: .25rem; overflow-wrap: anywhere; }
 pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 70vh; overflow: auto; background: var(--field); border: 1px solid var(--line); border-radius: 16px; padding: .9rem 1rem; }
 pre .e { color: var(--bad); } pre .w { color: var(--warn); }
 details { interpolate-size: allow-keywords; }

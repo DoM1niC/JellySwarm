@@ -11,6 +11,7 @@ const menu = [
   { title: 'Verwalten' },
   { path: 'users', name: 'Benutzer', sym: 'users', load: () => import('./users.js') },
   { path: 'libraries', name: 'Bibliotheken', sym: 'folder', load: () => import('./libraries.js') },
+  { path: 'reports', name: 'Meldungen', sym: 'flag', load: () => import('./reports.js'), count: true },
   { path: 'devices', name: 'Geräte', sym: 'device', load: () => import('./manage.js'), page: 'devices' },
   { path: 'servers', name: 'Verbundene Server', sym: 'link', load: () => import('./servers.js') },
   { title: 'Server' },
@@ -87,7 +88,21 @@ async function show() {
   if (path !== shown) appear(before === first ? main.querySelector('.settings') ?? main : main); // nicht nach jedem Speichern
   shown = path;
   if (!ctx.field) scrollTo(0, 0);
+  if (Date.now() - counted > 60000) countReports().catch(() => {});
 }
+
+// Wie viele Meldungen noch offen sind, steht im Menü.
+let counted = 0;
+async function countReports() {
+  counted = Date.now();
+  const e = shell?.nav.querySelector('.count');
+  if (!e) return;
+  const n = (await api.get('Instant/Reports', { status: 'open', limit: 1 })).TotalRecordCount;
+  e.textContent = n > 99 ? '99+' : n;
+  e.title = fmt.count(n, 'offene Meldung', 'offene Meldungen');
+  e.hidden = !n;
+}
+addEventListener('reports', () => countReports().catch(() => {}));
 
 // ---- Suche ----
 
@@ -135,7 +150,7 @@ function theme(next) {
 theme();
 
 function frame() {
-  const nav = h('nav', { 'aria-label': 'Hauptmenü' }, menu.map((m) => (m.title ? h('p', {}, m.title) : h('a', { href: m.path || './', 'data-path': m.path }, icon(m.sym), h('span', {}, m.name)))));
+  const nav = h('nav', { 'aria-label': 'Hauptmenü' }, menu.map((m) => (m.title ? h('p', {}, m.title) : h('a', { href: m.path || './', 'data-path': m.path }, icon(m.sym), h('span', {}, m.name), m.count && h('b', { class: 'count', hidden: true })))));
   const main = h('main', { id: 'inhalt' });
   const look = h('select', { 'aria-label': 'Darstellung', onchange: () => blend(() => theme(look.value)) }, [['', 'Wie das System', 'device'], ['light', 'Hell', 'sun'], ['dark', 'Dunkel', 'moon']].map(([v, t, sym]) => h('option', { value: v, 'data-sym': sym }, t)));
   look.value = theme();
@@ -153,6 +168,7 @@ function frame() {
 function login(note) {
   current?.abort.abort();
   current = shell = shown = null;
+  counted = 0;
   document.title = 'Anmelden · Verwaltung';
   const name = h('input', { type: 'text', autocomplete: 'username', required: true, autofocus: true }), password = h('input', { type: 'password', autocomplete: 'current-password' });
   const send = button('Anmelden', null, { kind: 'primary', type: 'submit' });
