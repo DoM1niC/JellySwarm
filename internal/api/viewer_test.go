@@ -1,7 +1,6 @@
 package api
 
 import (
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -186,14 +185,10 @@ func TestApp(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	e := systemServer(t, func(d *Deps) { d.Config.App = dir })
+	const firefox = "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0"
 	home := func() string {
-		c := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		r, err := c.Get(e.h.URL + "/")
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.Body.Close()
-		return r.Header.Get("Location")
+		_, h, _ := hole(t, e, "GET", "/", "User-Agent", firefox)
+		return h.Get("Location")
 	}
 	if home() != "web/" {
 		t.Error(home())
@@ -219,6 +214,34 @@ func TestApp(t *testing.T) {
 	}
 	if home() != "app/" {
 		t.Error(home())
+	}
+	for p, want := range map[string]string{"/web/": "../app/", "/web/index.html": "../app/", "/web/?x=1": "../app/", "/web/?classic=1": "", "/web/index.html?classic=1": "", "/web/config.json": "", "/web/main.js": ""} {
+		if _, h, _ := hole(t, e, "GET", p, "User-Agent", firefox); h.Get("Location") != want {
+			t.Errorf("%s: %q statt %q", p, h.Get("Location"), want)
+		}
+	}
+	// Die Apps laden Jellyfin Web vom Server, für sie bleibt alles beim Alten.
+	for ua, want := range map[string]string{
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0":                                    "app/",
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1":                          "app/",
+		"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36":                                                  "app/",
+		"Mozilla/5.0 (Linux; Android 15; Pixel 9 Build/AP4A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36":                 "web/",
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148":                                                    "web/",
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)":                                                                         "web/",
+		"JellyfinDesktop/2.0.0 (Linux; x86_64) Chrome/134.0.0.0":                                                                                                           "web/",
+		"JellyfinMediaPlayer 1.12.0 (windows-x86_64 10)":                                                                                                                   "web/",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0 WebView2 Xbox": "web/",
+		"Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.211 Safari/537.36 WebAppManager":                                      "web/",
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) jellyswarm/1.0.0 Chrome/144.0.0.0 Electron/45.8.2 Safari/537.36":                           "web/",
+		"curl/8.17.0": "web/",
+		"":            "web/",
+	} {
+		if _, h, _ := hole(t, e, "GET", "/", "User-Agent", ua); h.Get("Location") != want {
+			t.Errorf("%q: %q statt %q", ua, h.Get("Location"), want)
+		}
+	}
+	if _, h, _ := hole(t, e, "HEAD", "/", "User-Agent", firefox); h.Get("Location") != "web/" {
+		t.Error("Vorprüfung einer App:", h.Get("Location"))
 	}
 	for p, want := range map[string]string{"/app/": "no-cache", "/app/index.html": "no-cache", "/app/assets/x-1a2b.js": "public, max-age=31536000, immutable", "/app/manifest.webmanifest": "no-cache"} {
 		st, h, _ := call(t, e.h, "GET", p, "", "")

@@ -72,11 +72,17 @@ func (s *Server) web() http.Handler {
 		// Ziele sind wie im Original relativ, so stimmen sie auch hinter einem Proxy, der einen Vorsatz entfernt.
 		switch {
 		case p == "/":
-			if s.appAtHome(r.Context()) {
+			w.Header().Set("Cache-Control", "no-cache")
+			if s.appFor(r) {
 				redirect(w, http.StatusFound, "app/")
 			} else {
 				redirect(w, http.StatusFound, "web/")
 			}
+		case (p == "/web/" || p == "/web/index.html") && !r.URL.Query().Has("classic") && s.appFor(r):
+			// Lesezeichen und geteilte Links: Der Browser nimmt den Teil hinter # mit, die eigene Oberfläche übersetzt ihn (src/lib/classic.ts dort).
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Vary", "User-Agent")
+			redirect(w, http.StatusFound, "../app/")
 		case p == "/app":
 			redirect(w, http.StatusMovedPermanently, "app/")
 		case strings.HasPrefix(p, "/app/"):
@@ -126,6 +132,30 @@ func (s *Server) web() http.Handler {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
+}
+
+// appFor meldet, ob dieser Aufruf zur eigenen Oberfläche gehört: Sie ist als Startseite gewählt, und es fragt ein gewöhnlicher Browser.
+func (s *Server) appFor(r *http.Request) bool {
+	return plainBrowser(r) && s.appAtHome(r.Context())
+}
+
+// embedded kennzeichnet Programme, die Jellyfin Web vom Server in ihr eigenes Fenster laden und dort ihre Brücke erwarten: die Apps für Android
+// („; wv)“), Windows, Mac und Linux, Xbox, LG und Fire TV (Kepler), dazu Fernseher, deren Browser für die eigene Oberfläche oft zu alt sind.
+var embedded = []string{"; wv)", "jellyfin", "webview2", "qtwebengine", "electron/", "web0s", "webos", "kepler", "tizen", "smarttv", "smart-tv", "xbox", "playstation", "crkey"}
+
+// plainBrowser erkennt Browser an der Kennung. Im Zweifel gilt: keiner, dann bleibt alles wie beim Original. Die App für iPhone und iPad nennt als
+// einzige AppleWebKit ohne Safari.
+func plainBrowser(r *http.Request) bool {
+	ua := strings.ToLower(r.UserAgent())
+	if r.Method != http.MethodGet || !strings.HasPrefix(ua, "mozilla/") || r.Header.Get("X-Requested-With") != "" {
+		return false
+	}
+	for _, x := range embedded {
+		if strings.Contains(ua, x) {
+			return false
+		}
+	}
+	return strings.Contains(ua, " safari/") || strings.Contains(ua, " firefox/")
 }
 
 func redirect(w http.ResponseWriter, status int, ziel string) {

@@ -228,7 +228,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
             localStorage.setItem('jellyfin_credentials', JSON.stringify(store));
             localStorage.setItem('enableAutoLogin', 'true');
         }
-        location.replace(server + '/web/index.html');
+        location.replace(server + '/web/index.html?classic=1'); // ohne den Zusatz führte der Weg in die neue Oberfläche
     } catch (err) {
         fail(err && err.message);
     }
