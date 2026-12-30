@@ -71,7 +71,7 @@ func (x *run) removeImages(l []store.Image) bool {
 			continue
 		}
 		gone = append(gone, b)
-		if b.IsLocal() {
+		if b.IsLocal() && b.Path != x.i.Path { // ein Foto ist sein eigenes Bild
 			x.s.deleteFile(b.Path)
 		}
 	}

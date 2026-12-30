@@ -67,6 +67,8 @@ func (s *Service) Analyze(ctx context.Context, i *store.Item, o RefreshOptions) 
 	switch {
 	case i.Kind == dto.BaseItemKindBook:
 		return x.book(i)
+	case i.Kind == dto.BaseItemKindPhoto && file:
+		return x.photo(i)
 	case !i.IsVideo() && !i.IsAudio(), i.Data.IsPlaceHolder, !file && !remote:
 		return nil
 	}
@@ -88,13 +90,17 @@ func (s *Service) Analyze(ctx context.Context, i *store.Item, o RefreshOptions) 
 func (s *Service) MediaChanged(i *store.Item) bool {
 	x := &s.media
 	video, audio := i.IsVideo(), i.IsAudio()
-	if !video && !audio && i.Kind != dto.BaseItemKindBook || i.IsVirtualItem || i.Path == "" || probe.PathProtocol(i.Path) != dto.MediaProtocolFile {
+	photo := i.Kind == dto.BaseItemKindPhoto
+	if !video && !audio && !photo && i.Kind != dto.BaseItemKindBook || i.IsVirtualItem || i.Path == "" || probe.PathProtocol(i.Path) != dto.MediaProtocolFile {
 		return false
 	}
 	if t := i.Data.VideoType; !video || t == "" || t == dto.VideoTypeVideoFile || t == dto.VideoTypeIso {
 		if st, err := os.Stat(i.Path); err == nil && st.ModTime().Sub(i.DateModified.Time).Abs() > time.Second {
 			return true
 		}
+	}
+	if photo && i.Image(dto.ImageTypePrimary, 0) == nil { // aus einer Fassung, die Fotos noch kein Bild gab
+		return true
 	}
 	if (audio || video && !i.Data.IsPlaceHolder && x.complete(i)) && i.RunTimeTicks == nil && i.TotalBitrate == nil && !isShortcut(i) {
 		return true

@@ -106,7 +106,7 @@ func (s *ImageSaver) Save(ctx context.Context, it *store.Item, t ImageTarget, sr
 	if err := setImagePath(it, t.Type, dto.V(index), saved[0]); err != nil {
 		return "", err
 	}
-	if old.Path != "" && old.IsLocal() && !slices.ContainsFunc(saved, func(p string) bool { return strings.EqualFold(p, old.Path) }) &&
+	if old.Path != "" && old.Path != it.Path && old.IsLocal() && !slices.ContainsFunc(saved, func(p string) bool { return strings.EqualFold(p, old.Path) }) &&
 		(locally || inside(s.InternalPath, old.Path)) {
 		s.remove(it, old.Path)
 	}

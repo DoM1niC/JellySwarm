@@ -333,7 +333,7 @@ func (p sourceSet) any() bool { return p.analyze || p.local || p.artwork || len(
 
 // analyzable meldet Arten, deren Mediendatei ausgelesen wird.
 func analyzable(i *store.Item) bool {
-	return (i.IsVideo() || i.IsAudio() || i.Kind == dto.BaseItemKindBook) && !i.IsVirtualItem && i.Path != ""
+	return (i.IsVideo() || i.IsAudio() || i.Is(dto.BaseItemKindBook, dto.BaseItemKindPhoto)) && !i.IsVirtualItem && i.Path != ""
 }
 
 // plan wählt die Quellen (GetProviders): alle beim ersten Mal, auf Wunsch oder wenn etwas veraltet ist, sonst nur geänderte Dateien.

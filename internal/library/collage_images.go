@@ -117,7 +117,7 @@ func (s *Service) DeleteImage(ctx context.Context, id dto.ID, t dto.ImageType, n
 		}
 		old := *b
 		i.Images = slices.DeleteFunc(i.Images, func(o store.Image) bool { return o.Type == old.Type && o.Path == old.Path })
-		if old.IsLocal() {
+		if old.IsLocal() && old.Path != i.Path { // ein Foto ist sein eigenes Bild; „Bild entfernen“ löscht es nicht
 			s.deleteFile(old.Path)
 		}
 		return true, nil
