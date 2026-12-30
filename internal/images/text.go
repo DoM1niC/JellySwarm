@@ -153,7 +153,10 @@ func hasGlyph(f *sfnt.Font, r rune) bool {
 
 // layout teilt eine Zeile nach Schriften auf. Schriften, deren Buchstaben sich verbinden (Arabisch, Syrisch, N’Ko, Mongolisch), bräuchten
 // mehr als einzelne Zeichen; dafür kommt nil zurück.
-func (f *fonts) layout(s string) []fontRun {
+func (f *fonts) layout(s string) []fontRun { return f.layoutWith(boldFont(), s) }
+
+// layoutWith nimmt own, wo es die Zeichen hat.
+func (f *fonts) layoutWith(own *sfnt.Font, s string) []fontRun {
 	rtl := false
 	for _, r := range s {
 		if unicode.In(r, unicode.Arabic, unicode.Syriac, unicode.Nko, unicode.Mongolian) {
@@ -179,7 +182,7 @@ func (f *fonts) layout(s string) []fontRun {
 	}
 	var runs []fontRun
 	for _, r := range s {
-		use := boldFont()
+		use := own
 		if last := len(runs) - 1; !hasGlyph(use, r) {
 			if last >= 0 && hasGlyph(runs[last].font, r) {
 				use = runs[last].font

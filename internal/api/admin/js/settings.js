@@ -45,8 +45,11 @@ export const pages = [
   ] },
   { id: 'branding', name: 'Aussehen', sym: 'edit', sources: { branding: { load: () => api.get('System/Configuration/branding'), save: (o) => api.post('System/Configuration/Branding', o) }, web: { load: () => api.get('Instant/Web'), save: (o) => api.post('Instant/Web', o) } }, groups: [
     { title: 'Startseite', fields: [
-      { key: 'Home', src: 'web', label: 'Die Adresse des Servers öffnet', help: 'Bei der neuen Oberfläche führen auch Lesezeichen und Links auf /web dorthin. Die Apps für Handy, Fernseher und Computer behalten die gewohnte; im Browser öffnet sie /web/?classic=1.', type: 'select', options: async () => [['classic', 'Gewohnte Oberfläche'], ...((await api.get('Instant/Web')).Present ? [['app', 'Neue Oberfläche']] : [])] },
+      { key: 'Home', src: 'web', label: 'Die Adresse des Servers öffnet', help: 'Bei der neuen Oberfläche führen auch Lesezeichen und Links auf /web dorthin. Die Apps für Handy, Fernseher und Computer behalten die gewohnte; im Browser öffnet sie /web/?classic=1. „Nur die neue“ sperrt auch das und blendet den Knopf „Klassische Oberfläche“ in der neuen aus.', type: 'select', options: async () => [['classic', 'Gewohnte Oberfläche'], ...((await api.get('Instant/Web')).Present ? [['app', 'Neue Oberfläche'], ['only', 'Nur die neue Oberfläche']] : [])] },
     ] },
+    { title: 'Linkvorschau', fields: [
+      { key: 'Description', src: 'web', label: 'Beschreibung', help: 'Steht mit dem Namen des Servers (Allgemein) in der Vorschau, wenn jemand die Adresse in einem Messenger teilt, höchstens 200 Zeichen. Leer: ein kurzer Standardtext. Titel aus der Mediathek kommen darin nie vor.', type: 'area', rows: 2 },
+    ], body: preview },
     { title: 'Anmeldeseite', fields: [
       { key: 'LoginDisclaimer', label: 'Hinweis auf der Anmeldeseite', help: 'Darf HTML enthalten, zum Beispiel einen Knopf für die Anmeldung mit SSO.', type: 'area', code: true },
       bool('SplashscreenEnabled', 'Startbild anzeigen', 'Collage oder eigenes Bild hinter der Anmeldung und beim Start der Apps.'),
@@ -203,6 +206,14 @@ export const pages = [
 
 let sizeList;
 const sizes = () => (sizeList ??= api.get('Tmdb/ClientConfiguration').catch(() => ({})));
+
+// Das Bild zeichnet der Server aus Name, Beschreibung und, falls eingeschaltet, dem Startbild.
+function preview() {
+  const img = h('img', { class: 'share-card', alt: 'Bild der Linkvorschau', width: 1200, height: 630, loading: 'lazy', src: `../app/og.jpg?${Date.now()}` });
+  img.addEventListener('error', () => box.remove());
+  const box = h('figure', { class: 'share' }, img, h('figcaption', { class: 'muted' }, 'So sieht das Bild zurzeit aus, nach dem Speichern neu laden.'));
+  return box;
+}
 
 function splash() {
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', class: 'offscreen', tabindex: -1, 'aria-label': 'Startbild', onchange: async () => {

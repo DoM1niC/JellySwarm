@@ -78,7 +78,7 @@ func (s *Server) web() http.Handler {
 			} else {
 				redirect(w, http.StatusFound, "web/")
 			}
-		case (p == "/web/" || p == "/web/index.html") && !r.URL.Query().Has("classic") && s.appFor(r):
+		case (p == "/web/" || p == "/web/index.html") && s.appFor(r):
 			// Lesezeichen und geteilte Links: Der Browser nimmt den Teil hinter # mit, die eigene Oberfläche übersetzt ihn (src/lib/classic.ts dort).
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Vary", "User-Agent")
@@ -96,13 +96,23 @@ func (s *Server) web() http.Handler {
 			} else {
 				h.Set("Cache-Control", "no-cache")
 			}
-			app.serve(w, r, name)
+			switch name {
+			case "", "index.html", "manifest.webmanifest":
+				s.sharePage(w, r, app, name)
+			case shareImage:
+				s.shareCard(w, r)
+			default:
+				app.serve(w, r, name)
+			}
 		case p == "/web":
 			ziel := "web/"
 			if r.URL.RawQuery != "" {
 				ziel += "?" + r.URL.RawQuery
 			}
 			redirect(w, http.StatusMovedPermanently, ziel)
+		case p == "/robots.txt" && s.home(r.Context()) != homeClassic:
+			w.Header().Set("Content-Type", "text/plain")
+			serveWhole(w, r, []byte(shareRobots()))
 		case p == "/robots.txt":
 			redirect(w, http.StatusFound, "web/robots.txt")
 		case p == "/favicon.ico":
@@ -134,9 +144,15 @@ func (s *Server) web() http.Handler {
 	})
 }
 
-// appFor meldet, ob dieser Aufruf zur eigenen Oberfläche gehört: Sie ist als Startseite gewählt, und es fragt ein gewöhnlicher Browser.
+// appFor meldet, ob dieser Aufruf zur eigenen Oberfläche gehört: Sie ist als Startseite gewählt, und es fragt ein gewöhnlicher Browser
+// oder ein Dienst, der einen geteilten Link ansieht.
+// Mit ?classic verlangt er ausdrücklich die des Originals; das lässt sich sperren.
 func (s *Server) appFor(r *http.Request) bool {
-	return plainBrowser(r) && s.appAtHome(r.Context())
+	if !plainBrowser(r) && !linkPreview(r) {
+		return false
+	}
+	h := s.home(r.Context())
+	return h == homeOnly || h == homeApp && !r.URL.Query().Has("classic")
 }
 
 // embedded kennzeichnet Programme, die Jellyfin Web vom Server in ihr eigenes Fenster laden und dort ihre Brücke erwarten: die Apps für Android

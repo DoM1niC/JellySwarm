@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/stats"
@@ -42,15 +43,26 @@ func (s *Server) appPresent() bool {
 	return err == nil && i.Mode().IsRegular()
 }
 
-// appAtHome entscheidet, wohin die nackte Adresse des Servers führt. Den Einrichtungsassistenten hat nur die Oberfläche des Originals.
-func (s *Server) appAtHome(ctx context.Context) bool {
+const (
+	homeClassic = "classic"
+	homeApp     = "app"
+	homeOnly    = "only" // wie app, und im Browser geht es auch auf Wunsch nicht mehr zur Oberfläche des Originals
+)
+
+// home sagt, welche Oberfläche Browser bekommen. Den Einrichtungsassistenten hat nur die des Originals.
+func (s *Server) home(ctx context.Context) string {
 	v, err := s.Store.Setting(ctx, settingHome)
-	return err == nil && v == "app" && s.appPresent() && s.Config.Server().IsStartupWizardCompleted
+	if err != nil || v == "" || !s.appPresent() || !s.Config.Server().IsStartupWizardCompleted {
+		return homeClassic
+	}
+	return v
 }
 
 type webOptionsDto struct {
-	Home    string // classic oder app
-	Present bool   // ist die eigene Oberfläche da?
+	Home        string  // classic, app oder only
+	Present     bool    // ist die eigene Oberfläche da?
+	Name        string  // eingestellter Name des Servers; leer, wenn es keinen gibt (ServerName nennt dann den Rechner)
+	Description *string // Text für Linkvorschauen; fehlt er beim Speichern, bleibt der bisherige
 }
 
 func timeZone(c *Ctx) *time.Location {
@@ -452,7 +464,11 @@ func (s *Server) registerViewer() {
 		if err != nil {
 			return err
 		}
-		return c.JSON(webOptionsDto{cmp.Or(v, "classic"), s.appPresent()})
+		d, err := s.Store.Setting(c.R.Context(), settingDescription)
+		if err != nil {
+			return err
+		}
+		return c.JSON(webOptionsDto{cmp.Or(v, homeClassic), s.appPresent(), s.shareName(), &d})
 	}
 	s.on("GetWebOptions", options)
 	s.on("SetWebOptions", func(c *Ctx) error {
@@ -460,8 +476,17 @@ func (s *Server) registerViewer() {
 		if err := c.bodyObject(&in); err != nil {
 			return err
 		}
-		if in.Home != "app" && in.Home != "classic" {
-			return &Error{Status: http.StatusBadRequest, Text: "Home muss app oder classic sein"}
+		if !slices.Contains([]string{homeClassic, homeApp, homeOnly}, in.Home) {
+			return &Error{Status: http.StatusBadRequest, Text: "Home muss classic, app oder only sein"}
+		}
+		if in.Description != nil {
+			d := strings.Join(strings.Fields(*in.Description), " ")
+			if utf8.RuneCountInString(d) > maxDescription {
+				return &Error{Status: http.StatusBadRequest, Text: "Die Beschreibung ist zu lang"}
+			}
+			if err := s.Store.SetSetting(c.R.Context(), settingDescription, d); err != nil {
+				return err
+			}
 		}
 		if err := s.Store.SetSetting(c.R.Context(), settingHome, in.Home); err != nil {
 			return err

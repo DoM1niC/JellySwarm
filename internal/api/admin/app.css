@@ -473,4 +473,7 @@ body:has(.login)::before { opacity: calc(var(--glow) * 2.6); -webkit-mask-image:
   .entries td > .title { display: flex; }
   .entries td:not(:first-child) small { display: inline !important; margin-left: .3rem; }
 }
+.share { margin: 1rem 0 0; }
+.share-card { display: block; width: min(100%, 34rem); height: auto; border-radius: 16px; background: #0c0c10; }
+.share figcaption { margin-top: .5rem; font-size: .85rem; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { transition: none !important; animation: none !important; } }

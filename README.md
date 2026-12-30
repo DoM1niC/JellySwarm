@@ -46,7 +46,10 @@ In der neuen Oberfläche hat jeder Titel im Menü „…“ den Punkt „Problem
 ## Neue Oberfläche und Desktop-App
 `http://<server>:8096/app/` öffnet die eigene Oberfläche, die gewohnte bleibt unter `/web/`. Was beim Aufruf der bloßen Adresse kommt, steht unter `/admin/settings/branding` („Die Adresse des Servers öffnet“).
 Mit „Neue Oberfläche“ führen dort auch Lesezeichen und geteilte Links auf `/web/` hin: Sie öffnen denselben Titel, und wer im Browser angemeldet war, bleibt es (über Quick Connect). Die Jellyfin-Apps, die `/web/`
-in ihr eigenes Fenster laden (Android, iPhone, Windows, Mac, Linux, Xbox, LG), bekommen weiter die gewohnte Oberfläche; im Browser geht das mit `/web/?classic=1`.
+in ihr eigenes Fenster laden (Android, iPhone, Windows, Mac, Linux, Xbox, LG), bekommen weiter die gewohnte Oberfläche; im Browser geht das mit `/web/?classic=1`. Mit „Nur die neue Oberfläche“ ist im Browser auch das gesperrt; alte Adressen führen
+immer zur passenden Seite der neuen.
+Teilt jemand die Adresse in einem Messenger, zeigt die Vorschau Namen, Beschreibung und ein Bild des Servers (`/app/og.jpg`; mit eingeschaltetem Startbild liegt dieses darunter). Der Name steht auch im Titel des
+Browserfensters. Beschreibung und Bild: `/admin/settings/branding`, „Linkvorschau“. Titel aus der Mediathek verrät die Vorschau nie.
 Sie steckt im Docker-Abbild und in den Paketen ohne Docker (Ordner `jellyswarm-web` neben dem Programm; anderer Ort: `INSTANT_APP_DIR` oder `--appdir`). Quelltext und die Apps für Windows, macOS und
 Linux (x64 und arm64): [JellySwarm_webclient](https://git.3dns.eu/dom1nic/JellySwarm_webclient).
 
@@ -70,7 +73,7 @@ Zwischen Servern über das Internet nur `https://` verwenden: Nach dem Verbinden
 Bei jedem Push auf `main` entsteht der Stand „nightly“ neu und ersetzt den vorigen, für **x64 und arm64**:
 - **Docker:** `git.3dns.eu/dom1nic/jellyswarm:nightly` statt `jellyfin/jellyfin:12.4`, sonst bleibt alles gleich. Docker wählt die passende Plattform selbst.
 - **Ohne Docker:** `jellyswarm-linux-x64.tar.gz` oder `jellyswarm-linux-arm64.tar.gz` aus dem Release [nightly](https://git.3dns.eu/dom1nic/JellySwarm/releases/tag/nightly).
-  Dazu gehören `jellyfin-ffmpeg` und `jellyfin-web` (`--ffmpeg`, `--webdir`).
+  Dazu gehören `jellyfin-ffmpeg` und `jellyfin-web` (`--ffmpeg`, `--webdir`), für Logos im SVG-Format `rsvg-convert` (Paket `librsvg2-bin`).
 
 Vorlagen in [`deploy/beispiele`](deploy/beispiele):
 

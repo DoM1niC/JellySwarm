@@ -220,6 +220,16 @@ func TestApp(t *testing.T) {
 			t.Errorf("%s: %q statt %q", p, h.Get("Location"), want)
 		}
 	}
+	e.do(200, "POST", "/Instant/Web", e.tok, `{"Home":"only"}`)
+	for p, want := range map[string]string{"/": "app/", "/web/": "../app/", "/web/?classic=1": "../app/", "/web/index.html?classic=1": "../app/", "/web/main.js": ""} {
+		if _, h, _ := hole(t, e, "GET", p, "User-Agent", firefox); h.Get("Location") != want {
+			t.Errorf("gesperrt, %s: %q statt %q", p, h.Get("Location"), want)
+		}
+	}
+	if _, h, _ := hole(t, e, "GET", "/web/", "User-Agent", "JellyfinMediaPlayer 1.12.0 (windows-x86_64 10)"); h.Get("Location") != "" {
+		t.Error("Apps brauchen die Oberfläche des Originals:", h.Get("Location"))
+	}
+	e.do(200, "POST", "/Instant/Web", e.tok, `{"Home":"app"}`)
 	// Die Apps laden Jellyfin Web vom Server, für sie bleibt alles beim Alten.
 	for ua, want := range map[string]string{
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0":                                    "app/",
@@ -254,9 +264,54 @@ func TestApp(t *testing.T) {
 			t.Error(p, st, h.Get("Cache-Control"))
 		}
 	}
+	// Linkvorschau: Messenger bekommen Name, Beschreibung und Bild, aber keinen Titel der Mediathek
+	page := "<!doctype html><head><title>JellySwarm</title></head>"
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, b := hole(t, e, "GET", "/app/"); !strings.Contains(b, `<title>JellySwarm</title>`) || !strings.Contains(b, `<meta property="og:title" content="JellySwarm">`) {
+		t.Error("ohne eingestellten Namen:", b)
+	}
+	named := wizard
+	named.ServerName, named.UICulture = `Kino "Süd" <b>`, "de"
+	if err := e.Config.Save("system", &named); err != nil {
+		t.Fatal(err)
+	}
+	st, h, b := hole(t, e, "GET", "/app/", "User-Agent", firefox)
+	for _, x := range []string{`<title>Kino &#34;Süd&#34; &lt;b&gt;</title>`, `<meta name="description" content="Filme, Serien und Musik streamen.">`, `<meta property="og:url" content="` + e.h.URL + `/app/">`,
+		`<meta property="og:image" content="` + e.h.URL + `/app/og.jpg?v=`, `<meta property="og:site_name" content="JellySwarm">`} {
+		if st != 200 || !strings.Contains(b, x) {
+			t.Errorf("%d: %s fehlt in %s", st, x, b)
+		}
+	}
+	if strings.Contains(b, "<b>") {
+		t.Error("Name nicht maskiert:", b)
+	}
+	if st, _, _ := hole(t, e, "GET", "/app/index.html", "If-None-Match", h.Get("ETag")); st != 304 {
+		t.Error("unverändert:", st)
+	}
+	e.do(200, "POST", "/Instant/Web", e.tok, `{"Home":"app","Description":"  Unser\n Kino "}`)
+	e.do(200, "POST", "/Instant/Web", e.tok, `{"Home":"app"}`) // ohne Angabe bleibt sie
+	if st, h2, b := hole(t, e, "GET", "/app/", "If-None-Match", h.Get("ETag")); st != 200 || h2.Get("ETag") == h.Get("ETag") || !strings.Contains(b, `content="Unser Kino"`) {
+		t.Error(st, b)
+	}
+	if _, _, b := hole(t, e, "GET", "/app/manifest.webmanifest"); !strings.Contains(b, `"description":"Unser Kino"`) {
+		t.Error(b)
+	}
+	e.do(400, "POST", "/Instant/Web", e.tok, `{"Home":"app","Description":"`+strings.Repeat("ü", maxDescription+1)+`"}`)
+	for _, ua := range []string{"WhatsApp/2.24.6.77 A", "TelegramBot (like TwitterBot)", "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)", "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"} {
+		for p, want := range map[string]string{"/": "app/", "/web/": "../app/"} {
+			if _, h, _ := hole(t, e, "GET", p, "User-Agent", ua); h.Get("Location") != want {
+				t.Errorf("%s, %s: %q", ua, p, h.Get("Location"))
+			}
+		}
+	}
+	if st, _, b := hole(t, e, "GET", "/robots.txt"); st != 200 || !strings.Contains(b, "User-agent: Twitterbot\n") || !strings.HasSuffix(b, "User-agent: *\nDisallow: /\n") {
+		t.Error(st, b)
+	}
 	e.do(400, "POST", "/Instant/Web", e.tok, `{"Home":"https://boese.test"}`)
 	e.do(401, "POST", "/Instant/Web", "", `{"Home":"app"}`)
-	if b := e.do(200, "GET", "/Instant/Web", "", ""); !strings.Contains(b, `"Home":"app"`) || !strings.Contains(b, `"Present":true`) {
+	if b := e.do(200, "GET", "/Instant/Web", "", ""); !strings.Contains(b, `"Home":"app"`) || !strings.Contains(b, `"Present":true`) || !strings.Contains(b, `"Description":"Unser Kino"`) {
 		t.Error(b)
 	}
 }

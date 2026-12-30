@@ -73,6 +73,7 @@ type Server struct {
 	ops         map[string]Handler
 	similarSeen similarCache
 	tickets     tickets
+	shared      shareCache
 	elsewhere   remotePlayback // Titel verbundener Server
 	extra       http.Handler   // alles außerhalb der API (/web, /sso, …), gesetzt in web.go
 }
