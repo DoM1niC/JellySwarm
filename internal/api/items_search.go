@@ -110,6 +110,9 @@ func (s *Server) getSearchHints(c *Ctx) error {
 	}
 	f.IncludeItemsByName, f.GroupByKey = eltern.IsEmpty(), false
 	f.IsMovie, f.IsSeries, f.IsNews, f.IsKids, f.IsSports = c.Bool("isMovie"), c.Bool("isSeries"), c.Bool("isNews"), c.Bool("isKids"), c.Bool("isSports")
+	if err := s.hidePlaylists(ctx, f); err != nil {
+		return err
+	}
 	items, _, err := s.Store.Find(ctx, f, loadAll)
 	if err != nil {
 		return err

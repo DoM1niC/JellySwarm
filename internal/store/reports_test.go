@@ -40,6 +40,15 @@ func TestReports(t *testing.T) {
 			if err != nil || len(l) != 2 || l[0].ID != a.ID || l[0].Text != "neu" || l[0].Others != 1 || *l[0].PositionTicks != 5e9 || *l[0].Season != 1 || l[0].Episode != nil || !l[0].HandledBy.IsEmpty() {
 				t.Fatalf("%+v %v", l, err)
 			}
+			umlaut := add(user, "other", "Ähnlich ÜBER 'zwei' Zeilen")
+			for text, want := range map[string]int{"über": 1, "ÄHNLICH ü": 1, "ähnlich ÜBER": 1, "'zwei'": 1, "uber": 0} {
+				if l, err := s.Reports(ctx, ReportFilter{Search: text}); err != nil || len(l) != want {
+					t.Errorf("Suche %q: %d Treffer statt %d, %v", text, len(l), want, err)
+				}
+			}
+			if ok, err := s.DeleteReport(ctx, umlaut.ID, user); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
 			if n, err := s.HandleReports(ctx, []dto.ID{a.ID, dto.NewID()}, ReportDone, "fertig", user); n != 1 || err != nil {
 				t.Error(n, err)
 			}

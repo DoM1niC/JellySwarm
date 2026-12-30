@@ -533,6 +533,22 @@ func fuerBeide(t *testing.T, a, b *Store, u *User) {
 		l, _, err := s.LatestShows(ctx, f, 5, Load{})
 		return namen(l, 0, err)
 	})
+	lauf("LatestMixed", func(s *Store) (any, error) {
+		f := q()
+		f.IncludeTypes = []Kind{dto.BaseItemKindMovie, dto.BaseItemKindEpisode}
+		l, err := s.LatestMixed(ctx, f, 5, Load{})
+		return namen(l, 0, err)
+	})
+	lauf("SeriesFolders", func(s *Store) (any, error) {
+		f := NewQuery(nil)
+		f.IncludeTypes = []Kind{dto.BaseItemKindSeries}
+		l, _, err := s.Find(ctx, f, Load{})
+		if err != nil {
+			return nil, err
+		}
+		return s.SeriesFolders(ctx, l)
+	})
+	lauf("HiddenPlaylists", func(s *Store) (any, error) { return s.HiddenPlaylists(ctx, u) })
 	lauf("LatestAlbums", func(s *Store) (any, error) {
 		l, err := s.LatestAlbums(ctx, q(), 5, Load{})
 		return namen(l, 0, err)

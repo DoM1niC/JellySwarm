@@ -185,6 +185,35 @@ func MostRecentlyPlayed(l []Version, stand map[dto.ID]*UserData, passt func(*Use
 	return n
 }
 
+// SeriesFolders liefert zu Serien alle Einträge, die zusammen als eine erscheinen, weil sie auf mehrere Ordner verteilt ist
+// (Series.GetExtraOwnerIds). Ohne automatisches Zusammenfassen hat jede ihren eigenen Schlüssel.
+func (s *Store) SeriesFolders(ctx context.Context, items []*Item) (map[dto.ID][]dto.ID, error) {
+	m := map[dto.ID][]dto.ID{}
+	byKey := map[string][]dto.ID{}
+	var keys []string
+	for _, i := range items {
+		if i.Kind == dto.BaseItemKindSeries && i.PresentationUniqueKey != "" {
+			if byKey[i.PresentationUniqueKey] == nil {
+				keys = append(keys, i.PresentationUniqueKey)
+			}
+			byKey[i.PresentationUniqueKey] = append(byKey[i.PresentationUniqueKey], i.ID)
+		}
+	}
+	if len(keys) == 0 {
+		return m, nil
+	}
+	z := q(`SELECT e."Id", e."PresentationUniqueKey" FROM "BaseItems" e WHERE e."Type" = ? AND ? ORDER BY e."Id"`, TypeName(dto.BaseItemKindSeries), s.inStr(`e."PresentationUniqueKey"`, keys))
+	return m, s.each(ctx, z.s, z.a, func(r *sql.Rows) error {
+		var id dto.ID
+		var k string
+		err := r.Scan(&id, &k)
+		for _, i := range byKey[k] {
+			m[i] = append(m[i], id)
+		}
+		return err
+	})
+}
+
 // SecondaryPaths sind die Dateien, die nur weitere Fassung eines anderen Videos sind.
 func (s *Store) SecondaryPaths(ctx context.Context) (map[string]bool, error) {
 	m := map[string]bool{}

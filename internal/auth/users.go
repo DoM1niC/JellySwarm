@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -103,15 +104,27 @@ func displayName(username, full, given, family string) string {
 	if r := []rune(name); len(r) > 100 {
 		name = strings.TrimSpace(string(r[:100]))
 	}
-	if name == username {
+	if name = single(name); name == username {
 		return ""
+	}
+	return name
+}
+
+// single kürzt „Alex Alex“ auf „Alex“: Wer im Verzeichnis nur einen Namen hat, steht dort oft mit gleichem Vor- und Nachnamen.
+func single(name string) string {
+	w := strings.Fields(name)
+	if n := len(w) / 2; n > 0 && len(w) == 2*n && slices.EqualFunc(w[:n], w[n:], strings.EqualFold) {
+		return strings.Join(w[:n], " ")
 	}
 	return name
 }
 
 // takeDisplayName speichert einen Anzeigenamen, wenn er neu ist. Fehlt er im Verzeichnis, bleibt der bisherige.
 func takeDisplayName(ctx context.Context, users Users, log *slog.Logger, u *User, name string) {
-	if name == "" || name == u.DisplayName {
+	if name == "" {
+		name = single(u.DisplayName) // von einer älteren Fassung doppelt gespeichert
+	}
+	if name == u.DisplayName {
 		return
 	}
 	if err := users.SetDisplayName(ctx, u.ID, name); err != nil {

@@ -121,7 +121,7 @@ func (s *Server) refreshPerson(ctx context.Context, i *store.Item) *store.Item {
 	return i
 }
 
-// extras sind die Extras eines Eintrags und seiner weiteren Fassungen.
+// extras sind die Extras eines Eintrags und seiner weiteren Fassungen, bei Serien aus allen ihren Ordnern.
 func (s *Server) extras(ctx context.Context, i *store.Item, u *store.User, arten []dto.ExtraType, by []store.Order) ([]*store.Item, error) {
 	v, err := s.Store.Versions(ctx, []*store.Item{i})
 	if err != nil {
@@ -135,6 +135,15 @@ func (s *Server) extras(ctx context.Context, i *store.Item, u *store.User, arten
 	for _, x := range v[i.ID] {
 		if !slices.Contains(f.OwnerIDs, x.Item.ID) {
 			f.OwnerIDs = append(f.OwnerIDs, x.Item.ID)
+		}
+	}
+	folders, err := s.Store.SeriesFolders(ctx, []*store.Item{i})
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range folders[i.ID] {
+		if !slices.Contains(f.OwnerIDs, id) {
+			f.OwnerIDs = append(f.OwnerIDs, id)
 		}
 	}
 	l, _, err := s.Store.Find(ctx, f, loadAll)

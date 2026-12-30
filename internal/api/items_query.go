@@ -404,6 +404,9 @@ func (s *Server) byIDs(ctx context.Context, l *listing) ([]*store.Item, int, err
 	f := *l.Query
 	f.GroupByKey, f.Total = l.GroupByKey, false
 	f.StartIndex, f.Limit, f.HasLimit = 0, 0, false
+	if err := s.hidePlaylists(ctx, &f); err != nil {
+		return nil, 0, err
+	}
 	ids, _, err := s.Store.QueryIDs(ctx, &f)
 	if err != nil {
 		return nil, 0, err
@@ -458,12 +461,26 @@ func (s *Server) find(ctx context.Context, l *listing) ([]*store.Item, int, erro
 	if err := s.restrict(ctx, l.Query); err != nil {
 		return nil, 0, err
 	}
+	if err := s.hidePlaylists(ctx, l.Query); err != nil {
+		return nil, 0, err
+	}
 	l.Total = !l.noTotal
 	items, total, err := s.Store.Find(ctx, l.Query, loadAll)
 	if l.noTotal {
 		total = len(items)
 	}
 	return items, total, err
+}
+
+// hidePlaylists nimmt fremde private Wiedergabelisten aus einer Abfrage. Das Original zeigt ihre Namen in Suche und gemischten Listen.
+func (s *Server) hidePlaylists(ctx context.Context, f *store.Query) error {
+	const k = dto.BaseItemKindPlaylist
+	if f.User == nil || len(f.IncludeTypes) > 0 && !slices.Contains(f.IncludeTypes, k) || slices.Contains(f.ExcludeTypes, k) || f.IsFolder != nil && !*f.IsFolder {
+		return nil
+	}
+	l, err := s.Store.HiddenPlaylists(ctx, f.User)
+	f.ExcludeIDs = append(slices.Clone(f.ExcludeIDs), l...)
+	return err
 }
 
 // visibleOnly prüft Sammlungen und Wiedergabelisten einzeln, weil ihre Freigaben nicht in der Datenbankabfrage stehen.

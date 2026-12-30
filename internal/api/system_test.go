@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"net/url"
@@ -567,8 +568,21 @@ func TestRemoveOld(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.removeOld(t.Context(), d, time.Now().AddDate(0, 0, -30), true, func(float64) {}); err != nil {
+	foreign := filepath.Join(d, "daten") // andere Daten des Servers unterhalb, etwa bei falsch eingestelltem Pfad
+	for _, n := range []string{".jellyfin-data", "jellyfin.db"} {
+		p := filepath.Join(foreign, n)
+		if err := errors.Join(os.MkdirAll(foreign, 0o755), os.WriteFile(p, []byte("x"), 0o644), os.Chtimes(p, vor, vor)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.removeOld(t.Context(), d, time.Now().AddDate(0, 0, -30), true, func(float64) {}, "cache", "transcode"); err != nil {
 		t.Fatal(err)
+	}
+	if s.removeOld(t.Context(), foreign, time.Now(), true, func(float64) {}, "cache") == nil {
+		t.Error("fremder Ordner aufgeräumt")
+	}
+	if _, err := os.Stat(filepath.Join(foreign, "jellyfin.db")); err != nil {
+		t.Error("Daten des Servers gelöscht")
 	}
 	da := func(n string) bool { _, err := os.Lstat(filepath.Join(d, n)); return err == nil }
 	for n, soll := range map[string]bool{"images/alt.webp": false, "images/neu.webp": true, "leer": false, "CACHEDIR.TAG": true, "frisch/y": true} {

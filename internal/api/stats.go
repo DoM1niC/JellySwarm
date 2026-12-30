@@ -239,7 +239,11 @@ func (s *Server) registerStats() {
 		if err != nil {
 			return err
 		}
-		s.Log.Info("Wiedergabestatistik gelöscht", "anzahl", n, "von", c.User().Name)
+		by := "API-Schlüssel"
+		if u := c.User(); u != nil {
+			by = u.Name
+		}
+		s.Log.Info("Wiedergabestatistik gelöscht", "anzahl", n, "von", by)
 		return c.NoContent()
 	}))
 	s.on("GetStatsUntouched", with(func(c *Ctx) error {

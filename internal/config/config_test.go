@@ -129,6 +129,14 @@ func TestManager(t *testing.T) {
 	if err != nil || m2.Server().ServerName != "Test" || len(m2.Server().CastReceiverApplications) != 2 {
 		t.Error(err, m2.Server())
 	}
+	// Wer Cache oder Umwandlungen auf die Daten des Servers zeigen lässt, verlöre sie beim Aufräumen.
+	wrong, before := Clone(m.Server()), m.Cache()
+	wrong.CachePath = m.Config
+	enc := Clone(m.Encoding())
+	enc.TranscodingTempPath = m.Program
+	if m.Save("system", wrong) == nil || m.Save("encoding", enc) == nil || m.Cache() != before {
+		t.Error("Ordner mit anderen Daten angenommen", m.Cache())
+	}
 	if err := os.WriteFile(filepath.Join(m.Config, "network.xml"), []byte("<kaputt"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -115,20 +116,38 @@ func Marker(dir, name string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	l, _ := filepath.Glob(filepath.Join(dir, ".jellyfin-*"))
-	for _, m := range l {
-		if !strings.EqualFold(filepath.Base(m), ".jellyfin-"+name) {
-			return fmt.Errorf("%s ist als %s gekennzeichnet, erwartet war .jellyfin-%s", dir, filepath.Base(m), name)
-		}
-	}
-	if len(l) > 0 {
-		return nil
+	if err := Foreign(dir, false, name); err != nil {
+		return err
 	}
 	f, err := os.OpenFile(filepath.Join(dir, ".jellyfin-"+name), os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
 	return f.Close()
+}
+
+// Foreign meldet einen Fehler, wenn dir ein Kennzeichen trägt, das nicht erwartet wird: Dann liegen dort andere Daten des Servers, und
+// Aufräumen wäre ihr Ende. Mit deep zählen auch alle Unterordner.
+func Foreign(dir string, deep bool, names ...string) error {
+	return filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil { // Unlesbares überspringt auch das Original
+			if e != nil && e.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if e.IsDir() {
+			if p != dir && !deep {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		n := strings.ToLower(e.Name())
+		if x, ok := strings.CutPrefix(n, ".jellyfin-"); ok && !slices.Contains(names, x) {
+			return fmt.Errorf("%s ist als %s gekennzeichnet, erwartet war .jellyfin-%s", filepath.Dir(p), e.Name(), strings.Join(names, " oder .jellyfin-"))
+		}
+		return nil
+	})
 }
 
 // Branding ist branding.xml; den Ort des Startbilds kennt die API nicht.
@@ -211,9 +230,10 @@ func (m *Manager) paths() {
 		slog.Error("Metadaten-Ordner nicht nutzbar", "ordner", meta, "fehler", err)
 	}
 	if strings.TrimSpace(s.CachePath) != "" {
-		m.cache.Store(dto.P(s.CachePath))
 		if err := Marker(s.CachePath, "cache"); err != nil {
-			slog.Error("Cache-Ordner nicht nutzbar", "ordner", s.CachePath, "fehler", err)
+			slog.Error("Cache-Ordner nicht nutzbar, es bleibt beim bisherigen", "ordner", s.CachePath, "bisher", m.Cache(), "fehler", err)
+		} else {
+			m.cache.Store(dto.P(s.CachePath))
 		}
 	}
 }
@@ -318,13 +338,19 @@ func (m *Manager) check(alt, neu any) error {
 	switch n := neu.(type) {
 	case *dto.ServerConfiguration:
 		a := alt.(*dto.ServerConfiguration)
-		return errors.Join(ordner(a.MetadataPath, n.MetadataPath, true), ordner(a.CachePath, n.CachePath, true))
+		if err := errors.Join(ordner(a.MetadataPath, n.MetadataPath, true), ordner(a.CachePath, n.CachePath, true)); err != nil || n.CachePath == a.CachePath || strings.TrimSpace(n.CachePath) == "" {
+			return err
+		}
+		return Foreign(n.CachePath, false, "cache")
 	case *dto.EncodingOptions:
 		a := alt.(*dto.EncodingOptions)
 		if strings.TrimSpace(n.EncoderAppPath) != "" && n.EncoderAppPath != a.EncoderAppPath {
 			return errors.New("der Pfad zu ffmpeg lässt sich nicht über die API ändern")
 		}
-		return ordner(a.TranscodingTempPath, n.TranscodingTempPath, false)
+		if err := ordner(a.TranscodingTempPath, n.TranscodingTempPath, false); err != nil || n.TranscodingTempPath == a.TranscodingTempPath || strings.TrimSpace(n.TranscodingTempPath) == "" {
+			return err
+		}
+		return Foreign(n.TranscodingTempPath, true, "transcode")
 	}
 	return nil
 }

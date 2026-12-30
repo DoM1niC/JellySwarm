@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -380,12 +381,21 @@ type nextUpQuery struct {
 	resumable, rewatch bool
 }
 
+// visibleOrNil liefert nil, wenn es den Eintrag für den Benutzer nicht gibt.
+func (s *Server) visibleOrNil(ctx context.Context, id dto.ID, u *store.User) (*store.Item, error) {
+	i, err := s.Item(ctx, id, u)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	return i, err
+}
+
 // nextUp sind die nächsten Folgen der Serien, die der Benutzer gerade schaut, zuletzt gesehene Serie zuerst.
 func (s *Server) nextUp(ctx context.Context, q nextUpQuery) ([]*store.Item, error) {
 	f := store.NewQuery(q.user)
 	var keys []string
 	if !q.series.IsEmpty() {
-		i, err := s.Store.Item(ctx, q.series)
+		i, err := s.visibleOrNil(ctx, q.series, q.user)
 		if err != nil {
 			return nil, err
 		}
@@ -396,7 +406,7 @@ func (s *Server) nextUp(ctx context.Context, q nextUpQuery) ([]*store.Item, erro
 	if keys == nil {
 		if q.parents == nil {
 			if !q.parent.IsEmpty() {
-				i, err := s.Store.Item(ctx, q.parent)
+				i, err := s.visibleOrNil(ctx, q.parent, q.user)
 				if err != nil {
 					return nil, err
 				}

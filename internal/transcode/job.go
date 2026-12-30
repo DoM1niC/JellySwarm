@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 )
 
@@ -784,14 +785,10 @@ func prepareDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if real, err := filepath.EvalSymlinks(dir); err != nil {
 		return err
-	}
-	for _, e := range entries {
-		if hasPrefix(e.Name(), ".jellyfin-") && !eq(e.Name(), marker) {
-			return fmt.Errorf("transcode-Ordner %s gehört schon zu %s", dir, e.Name())
-		}
+	} else if err := config.Foreign(real, true, "transcode"); err != nil { // auch darunter: Hier wird aufgeräumt
+		return fmt.Errorf("transcode-Ordner: %w", err)
 	}
 	if !fileExists(filepath.Join(dir, marker)) {
 		return os.WriteFile(filepath.Join(dir, marker), nil, 0o644)

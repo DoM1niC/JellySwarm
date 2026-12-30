@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode"
 
 	"git.3dns.eu/3DNS/instant-server/internal/db"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
@@ -79,11 +80,30 @@ func (f *PlaybackFilter) where(d db.Dialect) (string, []any) {
 	if f.Client != "" {
 		add(`"Client" = ?`, f.Client)
 	}
-	if t := strings.ToLower(strings.TrimSpace(f.Search)); t != "" {
-		t = "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(t) + "%"
-		add(`(LOWER("Name") LIKE ? ESCAPE '\' OR LOWER("SeriesName") LIKE ? ESCAPE '\')`, t, t)
+	if t := strings.TrimSpace(f.Search); t != "" {
+		q, v := contains(t, `"Name"`, `"SeriesName"`)
+		add(q, v...)
 	}
 	return " WHERE " + strings.Join(w, " AND "), a
+}
+
+// contains sucht text ohne Rücksicht auf Groß- und Kleinschreibung in einer der Spalten. SQLite kennt mit LOWER nur ASCII, deshalb werden die
+// übrigen Buchstaben, die im Suchtext vorkommen, einzeln umgesetzt.
+func contains(text string, cols ...string) (string, []any) {
+	text = strings.ToLower(text)
+	head, tail := "LOWER(", ")"
+	for n, r := range []rune(text) {
+		if u := unicode.ToUpper(r); r > unicode.MaxASCII && u != r && !strings.ContainsRune(string([]rune(text)[:n]), r) && len(head) < 1000 {
+			head, tail = "REPLACE("+head, tail+", '"+string(u)+"', '"+string(r)+"')"
+		}
+	}
+	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+	var l []string
+	var a []any
+	for _, c := range cols {
+		l, a = append(l, head+c+tail+` LIKE ? ESCAPE '\'`), append(a, like)
+	}
+	return "(" + strings.Join(l, " OR ") + ")", a
 }
 
 const playbackColumns = `"Id", "UserId", "ItemId", "SeriesId", "Kind", "Name", "SeriesName", "Season", "Episode", "Client", "Device", "Method", "Detail", "DateStarted", "DateEnded",

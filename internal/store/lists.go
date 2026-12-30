@@ -191,8 +191,9 @@ func (s *Store) Filters(ctx context.Context, f *Query, was FilterPart) (r Filter
 			return err
 		})
 	}
+	// Von den Titeln her gesucht: Je Wert nachzusehen, ob ihn ein Titel trägt, dauert bei Tausenden Schlagwörtern viele Sekunden.
 	werte := func(typ int) frag {
-		return q(`SELECT MIN(v."Value") AS w FROM "ItemValues" v WHERE v."Type" = ? AND EXISTS (SELECT 1 FROM "ItemValuesMap" m JOIN "BaseItems" e ON e."Id" = m."ItemId" WHERE m."ItemValueId" = v."ItemValueId" AND ?) GROUP BY v."CleanValue" ORDER BY w`, typ, c)
+		return q(`SELECT MIN(v."Value") AS w FROM "ItemValues" v WHERE v."Type" = ? AND v."ItemValueId" IN (SELECT m."ItemValueId" FROM "ItemValuesMap" m JOIN "BaseItems" e ON e."Id" = m."ItemId" WHERE ?) GROUP BY v."CleanValue" ORDER BY w`, typ, c)
 	}
 	if was&FilterTags != 0 {
 		liste(&r.Tags, werte(4))
@@ -220,6 +221,25 @@ func (s *Store) Filters(ctx context.Context, f *Query, was FilterPart) (r Filter
 	}
 	err = g.Wait()
 	return r, err
+}
+
+// LatestMixed ist für Bibliotheken ohne Inhaltsart: die neuesten Einzeltitel und Serien zusammen (CollectionType.unknown).
+func (s *Store) LatestMixed(ctx context.Context, f *Query, limit int, l Load) ([]*Item, error) {
+	single := *f
+	single.extra = append(slices.Clone(f.extra), q(`e."SeriesName" IS NULL`))
+	r, err := s.LatestMovies(ctx, &single, limit, l)
+	if err != nil {
+		return nil, err
+	}
+	shows, _, err := s.LatestShows(ctx, f, limit, l)
+	if err != nil {
+		return nil, err
+	}
+	r = append(r, shows...)
+	slices.SortStableFunc(r, func(a, b *Item) int {
+		return cmp.Or(b.DateCreated.Compare(a.DateCreated.Time), strings.Compare(b.ID.String(), a.ID.String()))
+	})
+	return r[:min(limit, len(r))], nil
 }
 
 // LatestMovies liefert die zuletzt hinzugefügten Titel, je PresentationUniqueKey einen.

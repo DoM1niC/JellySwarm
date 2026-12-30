@@ -517,6 +517,13 @@ func TestLDAPNames(t *testing.T) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
+	// eine ältere Fassung hat Vor- und Nachnamen auch dann verbunden, wenn sie gleich sind
+	s.set(func(s *fakeLDAP) { s.entries[0].attrs["displayname"] = []string{"Max"} })
+	check(t, users.SetDisplayName(t.Context(), users.get(t, "Max").ID, "Max Max"))
+	check(t, l.SyncNames(t.Context(), nil))
+	if got := users.get(t, "Max").DisplayName; got != "Max" {
+		t.Errorf("doppelter Name: %q", got)
+	}
 	s.ln.Close()
 	s.dropAll()
 	wantErr(t, l.SyncNames(t.Context(), nil), ErrDirectoryUnavailable)
@@ -525,6 +532,7 @@ func TestLDAPNames(t *testing.T) {
 func TestDisplayName(t *testing.T) {
 	t.Parallel()
 	for _, x := range [][5]string{{"max", "Max M.", "", "", "Max M."}, {"max", "max", "", "", ""}, {"max", " ", "Max", "Mustermann", "Max Mustermann"}, {"max", "", "Max", "", "Max"}, {"max", "", "", "", ""},
+		{"max", "M!x M!x", "", "", "M!x"}, {"max", "", "max", "max", ""}, {"max", "Max von Max Von", "", "", "Max von"}, {"max", "Max Max Muster", "", "", "Max Max Muster"},
 		{"max", "a\x00b\u202e c", "", "", "a b c"}, {"max", strings.Repeat("ä", 300), "", "", strings.Repeat("ä", 100)}} {
 		if got := displayName(x[0], x[1], x[2], x[3]); got != x[4] {
 			t.Errorf("%q: %q", x, got)

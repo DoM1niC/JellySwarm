@@ -60,9 +60,9 @@ func (f *ReportFilter) where(d db.Dialect) (string, []any) {
 	if f.Reason != "" {
 		add(`r."Reason" = ?`, f.Reason)
 	}
-	if t := strings.ToLower(strings.TrimSpace(f.Search)); t != "" {
-		t = "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(t) + "%"
-		add(`(LOWER(r."Name") LIKE ? ESCAPE '\' OR LOWER(r."SeriesName") LIKE ? ESCAPE '\' OR LOWER(r."Text") LIKE ? ESCAPE '\')`, t, t, t)
+	if t := strings.TrimSpace(f.Search); t != "" {
+		q, v := contains(t, `r."Name"`, `r."SeriesName"`, `r."Text"`)
+		add(q, v...)
 	}
 	return " WHERE " + strings.Join(w, " AND "), a
 }

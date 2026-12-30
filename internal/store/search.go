@@ -110,6 +110,22 @@ func (s *Store) MoviesByPerson(ctx context.Context, namen, arten []string) (map[
 	return r, err
 }
 
+// HiddenPlaylists sind die Wiedergabelisten anderer Benutzer, die u nicht sehen darf. Freigaben stehen nicht in Spalten, danach suchen kann die
+// Datenbank also nicht.
+func (s *Store) HiddenPlaylists(ctx context.Context, u *User) ([]dto.ID, error) {
+	l, err := s.itemsWhere(ctx, Load{}, `e."Type" = ?`, TypeName(dto.BaseItemKindPlaylist))
+	if err != nil {
+		return nil, err
+	}
+	var r []dto.ID
+	for _, i := range l {
+		if ok, _ := i.PlaylistAccess(u.ID); !ok && !i.Data.OwnerUserId.IsEmpty() {
+			r = append(r, i.ID)
+		}
+	}
+	return r, nil
+}
+
 // VisibleItems lässt nur Einträge übrig, die u sehen darf.
 func (s *Store) VisibleItems(ctx context.Context, u *User, l []*Item) ([]*Item, error) {
 	if u == nil {

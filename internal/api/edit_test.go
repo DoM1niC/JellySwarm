@@ -620,6 +620,14 @@ func TestPlaylistAPI(t *testing.T) {
 		e.do(404, "GET", path+"/Items", tok, nil)
 		e.do(404, "POST", path+"/Items?ids="+song, tok, nil)
 	}
+	// Auch Suche und gemischte Listen verraten sie nicht.
+	for tok, want := range map[string]bool{boss: true, guest: false, child: false} {
+		for _, p := range []string{"/Search/Hints?searchTerm=Meine", "/Items?recursive=true&searchTerm=Meine", "/Items?recursive=true", "/Items?ids=" + made.Id, "/Items?recursive=true&includeItemTypes=Playlist,Movie"} {
+			if text := e.do(200, "GET", p, tok, nil); strings.Contains(text, `"Name":"Meine"`) != want {
+				t.Errorf("%s: sichtbar %v", p, !want)
+			}
+		}
+	}
 	// Eigene Listen löscht jeder selbst, auch ohne das Recht, Medien zu löschen. Fremde nicht, auch wenn er sie sieht.
 	var own struct {
 		Id        string

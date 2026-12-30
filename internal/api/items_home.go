@@ -177,8 +177,10 @@ func (s *Server) getLatest(c *Ctx) error {
 		items, _, err = s.Store.LatestShows(ctx, f, grenze, loadAll)
 	case gruppen && typ == "music":
 		items, err = s.Store.LatestAlbums(ctx, f, grenze, loadAll)
-	case gruppen && (typ == "movies" || typ == ""):
+	case gruppen && typ == "movies":
 		items, err = s.Store.LatestMovies(ctx, f, grenze, loadAll)
+	case gruppen && typ == "":
+		items, err = s.Store.LatestMixed(ctx, f, grenze, loadAll)
 	default:
 		f.Limit, f.HasLimit = grenze*2, true
 		items, _, err = s.Store.Find(ctx, f, loadAll)

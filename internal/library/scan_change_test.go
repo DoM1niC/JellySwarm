@@ -103,6 +103,29 @@ func TestDeleteFiles(t *testing.T) {
 	}
 }
 
+// Fotos mit ähnlichem Namen sind eigene Fotos und bleiben, auch wenn das erste oder ein Video gleichen Namens verschwindet.
+func TestDeletePhoto(t *testing.T) {
+	t.Parallel()
+	b := newBed(t, nil).quick().file("Fotos/IMG_1.jpg", "Fotos/IMG_1_1.jpg", "Fotos/IMG_1 (2).jpg", "Fotos/IMG_1.png", "Fotos/IMG_10.jpg", "Fotos/Clip.mkv", "Fotos/Clip.srt", "Fotos/Clip-1.jpg")
+	b.library("Fotos", dto.CollectionTypeOptionsHomevideos, "Fotos")
+	b.scan()
+	if err := b.remove(DeleteOptions{Files: true}, "Fotos/IMG_1.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{"IMG_1.jpg": false, "IMG_1_1.jpg": true, "IMG_1 (2).jpg": true, "IMG_1.png": true, "IMG_10.jpg": true} {
+		if b.there("Fotos/"+p) != want {
+			t.Errorf("%s: vorhanden %v", p, !want)
+		}
+	}
+	own := b.item("Fotos/Clip-1.jpg") != nil // gehört es nicht zum Video, ist es ein eigener Eintrag
+	if err := b.remove(DeleteOptions{Files: true}, "Fotos/Clip.mkv"); err != nil {
+		t.Fatal(err)
+	}
+	if b.there("Fotos/Clip.srt") || b.there("Fotos/Clip-1.jpg") != own {
+		t.Error("Beilagen des Videos", own)
+	}
+}
+
 // Verknüpfungen führen nie aus der Bibliothek hinaus, und Pfade außerhalb rührt Delete nicht an.
 func TestDeleteStaysInside(t *testing.T) {
 	t.Parallel()

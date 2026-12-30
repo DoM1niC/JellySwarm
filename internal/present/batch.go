@@ -35,6 +35,7 @@ type batch struct {
 	persons  map[string]*store.Item
 	sources  map[dto.ID][]dto.MediaSourceInfo
 	versions map[dto.ID][]store.Version
+	folders  map[dto.ID][]dto.ID // Serien, die auf mehrere Ordner verteilt sind
 	extras   map[dto.ID][]store.ExtraCount
 	chapters map[dto.ID][]store.Chapter
 	trick    map[dto.ID]map[int]dto.TrickplayInfoDto
@@ -182,6 +183,9 @@ func (b *batch) load() error {
 		}
 	}
 	if o.has(dto.ItemFieldsSpecialFeatureCount) || o.has(dto.ItemFieldsLocalTrailerCount) {
+		if b.folders, err = s.SeriesFolders(b.ctx, b.items); err != nil {
+			return err
+		}
 		var l []dto.ID
 		for _, i := range b.items {
 			l = append(l, b.owners(i)...)
@@ -190,8 +194,9 @@ func (b *batch) load() error {
 			return err
 		}
 	}
-	if o.has(dto.ItemFieldsChapters) && len(videoIDs) > 0 {
-		if b.chapters, err = s.Chapters(b.ctx, videoIDs...); err != nil {
+	if o.has(dto.ItemFieldsChapters) {
+		_, l := auswahl(func(i *store.Item) bool { return i.IsVideo() || i.Kind == dto.BaseItemKindAudioBook })
+		if b.chapters, err = s.Chapters(b.ctx, l...); err != nil {
 			return err
 		}
 	}
@@ -219,8 +224,11 @@ func (b *batch) load() error {
 	return nil
 }
 
-// owners sind die Einträge, deren Extras zu i zählen: bei Videos alle Fassungen.
+// owners sind die Einträge, deren Extras zu i zählen: bei Videos alle Fassungen, bei Serien alle Ordner.
 func (b *batch) owners(i *store.Item) []dto.ID {
+	if l := b.folders[i.ID]; len(l) > 0 {
+		return l
+	}
 	l := b.versions[i.ID]
 	if len(l) == 0 {
 		return []dto.ID{i.ID}

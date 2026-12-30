@@ -329,7 +329,18 @@ func (x *scanner) deleteFiles(ctx context.Context, l *layout, i *store.Item, sha
 		if !i.IsFolder {
 			paths = append(paths, i.Data.AdditionalParts...)
 			for _, p := range slices.Clone(paths) {
-				paths = append(paths, sideFilesOf(p)...)
+				if i.Kind == dto.BaseItemKindPhoto { // „IMG_1 (2).jpg“ ist keine Beilage von „IMG_1.jpg“, sondern ein eigenes Foto
+					break
+				}
+				for _, f := range sideFilesOf(p) {
+					own, err := x.s.Store.ByPath(ctx, f, store.Load{})
+					if err != nil {
+						return err
+					}
+					if len(own) == 0 { // was selbst in der Bibliothek steht, bleibt
+						paths = append(paths, f)
+					}
+				}
 			}
 		}
 	}

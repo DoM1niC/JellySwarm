@@ -314,6 +314,13 @@ func TestPrepareDir(t *testing.T) {
 	if err == nil || !fileExists(filepath.Join(dir, "jellyfin.db")) {
 		t.Error("fremder Ordner geleert", err)
 	}
+	above := t.TempDir() // die Daten liegen eine Ebene tiefer
+	if err := errors.Join(os.Mkdir(filepath.Join(above, "jellyfin"), 0o755), os.WriteFile(filepath.Join(above, "jellyfin", ".jellyfin-data"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if prepareDir(above) == nil {
+		t.Error("Ordner oberhalb der Daten angenommen")
+	}
 	if prepareDir("relativ") == nil || prepareDir("") == nil {
 		t.Error("relativer Pfad angenommen")
 	}

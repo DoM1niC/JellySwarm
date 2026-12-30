@@ -147,7 +147,7 @@ func (s *Server) SystemTasks() []tasks.Task {
 		{Key: "DeleteCacheFiles", Class: ns + "DeleteCacheFileTask", Triggers: trigger{tasks.Every(tag)}, Run: s.cleanCache},
 		{Key: "CleanLogFiles", Class: ns + "DeleteLogFileTask", Triggers: trigger{tasks.Every(tag)}, Run: s.cleanLogs},
 		{Key: "DeleteTranscodeFiles", Class: ns + "DeleteTranscodeFileTask", Triggers: trigger{tasks.Startup(), tasks.Every(tag)}, Run: func(ctx context.Context, p func(float64)) error {
-			return s.removeOld(ctx, s.Config.Transcodes(), time.Now().Add(-tag), true, p)
+			return s.removeOld(ctx, s.Config.Transcodes(), time.Now().Add(-tag), true, p, "transcode")
 		}},
 		{Key: "CleanActivityLog", Class: ns + "CleanActivityLogTask", Triggers: trigger{}, Run: s.cleanActivity},
 		{Key: "OptimizeDatabaseTask", Class: ns + "OptimizeDatabaseTask", Triggers: trigger{tasks.Every(6 * time.Hour)}, Run: func(ctx context.Context, _ func(float64)) error {
@@ -189,7 +189,7 @@ func (s *Server) SystemTasks() []tasks.Task {
 }
 
 func (s *Server) cleanCache(ctx context.Context, p func(float64)) error {
-	if err := s.removeOld(ctx, s.Config.Cache(), time.Now().AddDate(0, 0, -30), true, func(x float64) { p(x * 0.9) }); err != nil {
+	if err := s.removeOld(ctx, s.Config.Cache(), time.Now().AddDate(0, 0, -30), true, func(x float64) { p(x * 0.9) }, "cache", "transcode"); err != nil {
 		return err
 	}
 	return s.removeOld(ctx, filepath.Join(os.TempDir(), "jellyfin"), time.Now().AddDate(0, 0, -1), true, func(x float64) { p(90 + x*0.1) })
@@ -197,7 +197,7 @@ func (s *Server) cleanCache(ctx context.Context, p func(float64)) error {
 
 // cleanLogs entfernt auch die eigenen Protokolle (log_…), um die sich beim Original dessen Protokolldienst kümmert.
 func (s *Server) cleanLogs(ctx context.Context, p func(float64)) error {
-	return s.removeOld(ctx, s.Config.Log, time.Now().AddDate(0, 0, -max(1, s.Config.Server().LogFileRetentionDays)), false, p)
+	return s.removeOld(ctx, s.Config.Log, time.Now().AddDate(0, 0, -max(1, s.Config.Server().LogFileRetentionDays)), false, p, "log")
 }
 
 func (s *Server) cleanActivity(ctx context.Context, _ func(float64)) error {
@@ -209,7 +209,11 @@ func (s *Server) cleanActivity(ctx context.Context, _ func(float64)) error {
 }
 
 // removeOld löscht Dateien, die vor einem Zeitpunkt zuletzt geändert wurden, auf Wunsch auch leere Ordner. Die Kennzeichen der Ordner bleiben.
-func (s *Server) removeOld(ctx context.Context, dir string, vor time.Time, ordner bool, p func(float64)) error {
+// Ordner mit anderen Kennzeichen als den genannten gehören nicht hierher (falsch eingestellter Pfad) und bleiben samt Inhalt unberührt.
+func (s *Server) removeOld(ctx context.Context, dir string, vor time.Time, ordner bool, p func(float64), marken ...string) error {
+	if err := config.Foreign(dir, false, marken...); err != nil {
+		return err
+	}
 	var weg, leer []string
 	err := filepath.WalkDir(dir, func(pfad string, e fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
@@ -225,6 +229,10 @@ func (s *Server) removeOld(ctx context.Context, dir string, vor time.Time, ordne
 		switch {
 		case err != nil || pfad == dir:
 		case e.IsDir():
+			if err := config.Foreign(pfad, false, marken...); err != nil {
+				s.Log.Warn("Beim Aufräumen übergangen", "pfad", pfad, "fehler", err)
+				return fs.SkipDir
+			}
 			if time.Since(st.ModTime()) > time.Hour { // frisch angelegte Ordner braucht gerade jemand
 				leer = append(leer, pfad)
 			}
