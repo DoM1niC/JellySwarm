@@ -620,6 +620,20 @@ func TestPlaylistAPI(t *testing.T) {
 		e.do(404, "GET", path+"/Items", tok, nil)
 		e.do(404, "POST", path+"/Items?ids="+song, tok, nil)
 	}
+	// Eigene Listen löscht jeder selbst, auch ohne das Recht, Medien zu löschen. Fremde nicht, auch wenn er sie sieht.
+	var own struct {
+		Id        string
+		CanDelete bool
+	}
+	e.do(200, "POST", "/Playlists", guest, map[string]any{"Name": "Vom Gast", "Ids": []string{heat}, "IsPublic": true}, &own)
+	for tok, want := range map[string]bool{guest: true, boss: true, child: false} {
+		e.do(200, "GET", "/Items/"+own.Id, tok, nil, &own)
+		equal(t, "löschbar", own.CanDelete, want)
+	}
+	e.do(401, "DELETE", "/Items/"+own.Id, child, nil)
+	e.do(204, "DELETE", "/Items/"+own.Id, guest, nil)
+	e.do(404, "GET", "/Items/"+own.Id, boss, nil)
+
 	// Ansehen dürfen heißt nicht ändern dürfen.
 	e.do(204, "POST", path+"/Users/"+visitor.String(), boss, `{"CanEdit":false}`)
 	equal(t, "Gast sieht", len(entries(guest)) > 0, true)

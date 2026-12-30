@@ -830,6 +830,9 @@ func (b *batch) canDelete(i *store.Item) (bool, error) {
 	if i.Kind == dto.BaseItemKindBoxSet {
 		return pol.IsAdministrator || pol.EnableCollectionManagement, nil
 	}
+	if i.Kind == dto.BaseItemKindPlaylist { // die eigenen darf jeder löschen (Playlist.CanDelete)
+		return pol.IsAdministrator || i.Data.OwnerUserId == b.u.ID, nil
+	}
 	if pol.EnableContentDeletion {
 		return true, nil
 	}
