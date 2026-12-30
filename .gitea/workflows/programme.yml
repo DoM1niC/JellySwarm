@@ -1,0 +1,78 @@
+name: Server-Programme
+
+# Baut den Server für x64 und arm64, für Installationen ohne Docker, und legt beides am Release
+# „nightly“ ab: jellyswarm-linux-x64.tar.gz und jellyswarm-linux-arm64.tar.gz. Das Image baut
+# docker.yml, beide brauchen einander nicht.
+# Aufbau wie beim 3DNS Meet Server (3DNS/meet_server); Verbesserungen bitte an beiden Stellen.
+#
+# Versionen gibt es nicht: Jeder Bau überschreibt den vorigen.
+#
+# Läuft bei jedem Push auf main und von Hand. Kommen Pushes schnell nacheinander, baut nur der
+# Lauf zum neuesten Stand.
+#
+# Alles entsteht ohne Emulation. Fertige Stufen kommen aus dem Paket jellyswarm-buildcache, das
+# docker.yml füllt; lesen darf es jeder, eine Anmeldung an der Registry ist nicht nötig.
+# Bewusst ohne fremde Actions: Gitea-Runner haben nicht jede.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  programme:
+    runs-on: ubuntu-latest
+    env:
+      # Eigener Builder je Lauf, den der letzte Schritt abräumt. Der Name darf sich mit dem aus
+      # docker.yml nicht überschneiden, beide laufen nach einem Push zugleich.
+      BUILDER: jellyswarmprogramme-${{ github.run_id }}
+      SERVER: ${{ github.server_url }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+      REF: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stand bestimmen
+        id: ziel
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          # Lässt sich der Kopf von main nicht lesen, wird gebaut: lieber einmal zu oft.
+          KOPF="$(git ls-remote origin "refs/heads/$REF" 2>/dev/null | cut -f1 || true)"
+          if [ "$EVENT" = push ] && [ -n "$KOPF" ] && [ "$KOPF" != "$SHA" ]; then
+            echo "main ist schon bei ${KOPF:0:8}, das baut der neuere Lauf."
+            exit 0
+          fi
+          echo "Server ${SHA:0:8}"
+          echo "bauen=ja" >> "$GITHUB_OUTPUT"
+
+      - name: Programme bauen
+        if: steps.ziel.outputs.bauen == 'ja'
+        run: |
+          set -euo pipefail
+          CACHE="${SERVER#*://}/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')-buildcache:cache"
+          docker buildx create --name "$BUILDER" --driver docker-container --bootstrap
+          docker buildx build . --builder "$BUILDER" --platform linux/amd64,linux/arm64 \
+            --cache-from "type=registry,ref=$CACHE" --target programme --output type=local,dest=programme
+          mkdir pakete
+          for a in amd64:x64 arm64:arm64; do
+            tar -czf "pakete/jellyswarm-linux-${a#*:}.tar.gz" --owner 0 --group 0 -C "programme/linux_${a%:*}" instant-server
+          done
+          ls -l pakete
+
+      # Nur vom Stand auf main: Ein Probelauf aus einem Zweig ersetzt die Downloads nicht.
+      - name: Als Download ablegen
+        if: steps.ziel.outputs.bauen == 'ja' && github.ref_name == 'main'
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          AUTO_TOKEN: ${{ github.token }}
+        run: |
+          command -v jq >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq jq) # nur im Container des Laufs
+          scripts/programme-hochladen.sh pakete
+
+      # Den Container räumt der Runner weg, das Volume mit dem Zustand nicht.
+      - name: Builder abräumen
+        if: always()
+        run: docker buildx rm --force "$BUILDER" || true

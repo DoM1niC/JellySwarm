@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>SSO</title>
+</head>
+<body>
+    <div id="ssoConfigPage" data-role="page" class="page type-interior pluginConfigurationPage ssoConfigPage" data-require="emby-input,emby-button,emby-select,emby-checkbox,emby-textarea">
+        <div data-role="content">
+            <div class="content-primary">
+                <h1>Anmeldung über OpenID (SSO)</h1>
+                <form class="ssoForm">
+                    <div class="selectContainer">
+                        <select is="emby-select" id="ssoProvider" label="Anbieter"></select>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="ssoName" label="Name" required pattern="[A-Za-z0-9_\-]+" />
+                        <div class="fieldDescription">Steht in der Adresse. Rückkehradresse beim Anbieter: <code id="ssoRedirect"></code></div>
+                    </div>
+                    <div id="ssoFields"></div>
+                    <button is="emby-button" type="submit" class="raised button-submit block"><span>Speichern</span></button>
+                    <button is="emby-button" type="button" id="ssoDelete" class="raised button-delete block"><span>Anbieter löschen</span></button>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '505ce9d1d91642fa86ca673ef241d7df';
+                // Art: text, password, number, check, lines (ein Eintrag je Zeile), folders (Namen von Bibliotheken), roles (Rolle: Bibliothek, …)
+                var fields = [
+                    ['Enabled', 'check', 'Eingeschaltet'],
+                    ['OidEndpoint', 'text', 'Adresse des Anbieters (Issuer oder …/.well-known/openid-configuration)'],
+                    ['OidClientId', 'text', 'Client-ID'],
+                    ['OidSecret', 'password', 'Client-Geheimnis'],
+                    ['OidScopes', 'lines', 'Zusätzliche Scopes'],
+                    ['DefaultUsernameClaim', 'text', 'Angabe mit dem Benutzernamen (leer: preferred_username)'],
+                    ['AvatarUrlFormat', 'text', 'Adresse des Profilbilds, z. B. @{picture}'],
+                    ['EnableAuthorization', 'check', 'Rechte bei jeder Anmeldung vom Anbieter übernehmen'],
+                    ['RoleClaim', 'text', 'Angabe mit den Rollen, z. B. groups oder realm_access.roles'],
+                    ['Roles', 'lines', 'Rollen mit Zugang (leer: alle)'],
+                    ['AdminRoles', 'lines', 'Rollen für Administratoren'],
+                    ['EnableAllFolders', 'check', 'Zugriff auf alle Bibliotheken'],
+                    ['EnabledFolders', 'folders', 'Bibliotheken für alle'],
+                    ['EnableFolderRoles', 'check', 'Bibliotheken nach Rolle vergeben'],
+                    ['FolderRoleMapping', 'roles', 'Bibliotheken je Rolle (Rolle: Bibliothek, Bibliothek)'],
+                    ['DefaultProvider', 'text', 'Anmeldeart neuer Konten (leer: unverändert)'],
+                    ['SchemeOverride', 'text', 'Schema der eigenen Adresse vorgeben (http oder https)'],
+                    ['PortOverride', 'number', 'Port der eigenen Adresse vorgeben'],
+                    ['NewPath', 'check', 'Neue Adressform verwenden (/redirect/ statt /r/)'],
+                    ['DisableHttps', 'check', 'Anbieter ohne HTTPS erlauben'],
+                    ['DisablePushedAuthorization', 'check', 'Pushed Authorization Requests abschalten'],
+                    ['DoNotValidateEndpoints', 'check', 'Adressen des Anbieters nicht prüfen'],
+                    ['DoNotValidateIssuerName', 'check', 'Namen des Ausstellers nicht prüfen'],
+                    ['DoNotLoadProfile', 'check', 'Profil nicht gesondert abrufen']
+                ];
+                var page = document.querySelector('#ssoConfigPage');
+                var get = function (id) { return page.querySelector('#' + id); };
+                var config, libraries = [];
+
+                fields.forEach(function (f) {
+                    var box = document.createElement('div');
+                    var input;
+                    if (f[1] === 'check') {
+                        var label = document.createElement('label');
+                        box.className = 'checkboxContainer';
+                        input = document.createElement('input', { is: 'emby-checkbox' });
+                        input.setAttribute('is', 'emby-checkbox');
+                        input.type = 'checkbox';
+                        var text = document.createElement('span');
+                        text.textContent = f[2];
+                        label.append(input, text);
+                        box.append(label);
+                    } else {
+                        var multi = f[1] === 'lines' || f[1] === 'folders' || f[1] === 'roles';
+                        var tag = multi ? 'textarea' : 'input';
+                        box.className = 'inputContainer';
+                        input = document.createElement(tag, { is: 'emby-' + tag });
+                        input.setAttribute('is', 'emby-' + tag);
+                        input.setAttribute('label', f[2]);
+                        input.autocomplete = 'off';
+                        if (multi) input.rows = 3; else input.type = f[1];
+                        box.append(input);
+                    }
+                    input.id = 'sso' + f[0];
+                    get('ssoFields').append(box);
+                });
+
+                var lines = function (t) { return t.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); };
+                var nameOf = function (id) {
+                    var l = libraries.find(function (x) { return x.Id === id.replace(/-/g, '').toLowerCase(); });
+                    return l ? l.Name : id;
+                };
+                var idOf = function (name) {
+                    var l = libraries.find(function (x) { return x.Name.toLowerCase() === name.toLowerCase(); });
+                    return l ? l.Id : name;
+                };
+                var redirect = function () {
+                    get('ssoRedirect').textContent = ApiClient.getUrl('sso/OID/' + (get('ssoNewPath').checked ? 'redirect/' : 'r/') + (get('ssoName').value || '…'));
+                };
+
+                var show = function () {
+                    var name = get('ssoProvider').value;
+                    var p = (config.OidConfigs || {})[name] || { Enabled: true, NewPath: true };
+                    get('ssoName').value = name;
+                    get('ssoDelete').style.display = name ? '' : 'none';
+                    fields.forEach(function (f) {
+                        var e = get('sso' + f[0]), v = p[f[0]];
+                        switch (f[1]) {
+                            case 'check': e.checked = !!v; break;
+                            case 'lines': e.value = (v || []).join('\n'); break;
+                            case 'folders': e.value = (v || []).map(nameOf).join('\n'); break;
+                            case 'roles': e.value = (v || []).map(function (r) { return (r.Role || '') + ': ' + (r.Folders || []).map(nameOf).join(', '); }).join('\n'); break;
+                            default: e.value = v === undefined || v === null ? '' : v;
+                        }
+                    });
+                    redirect();
+                };
+
+                var fill = function (selected) {
+                    var s = get('ssoProvider');
+                    s.replaceChildren();
+                    Object.keys(config.OidConfigs || {}).concat('').forEach(function (n) { s.add(new Option(n || 'Neuer Anbieter …', n)); });
+                    s.value = selected === undefined ? s.options[0].value : selected;
+                    show();
+                };
+
+                var load = function (selected) {
+                    Dashboard.showLoadingMsg();
+                    return Promise.all([ApiClient.getPluginConfiguration(pluginId), ApiClient.getJSON(ApiClient.getUrl('Library/MediaFolders', { IsHidden: false }))]).then(function (r) {
+                        config = r[0];
+                        libraries = r[1].Items || [];
+                        fill(selected);
+                    }).finally(function () { Dashboard.hideLoadingMsg(); });
+                };
+
+                var save = function (selected) {
+                    Dashboard.showLoadingMsg();
+                    return ApiClient.updatePluginConfiguration(pluginId, config).then(function (r) {
+                        Dashboard.processPluginConfigurationUpdateResult(r);
+                        return load(selected);
+                    });
+                };
+
+                page.addEventListener('pageshow', function () { load(); });
+                get('ssoProvider').addEventListener('change', show);
+                get('ssoName').addEventListener('input', redirect);
+                get('ssoNewPath').addEventListener('change', redirect);
+                get('ssoDelete').addEventListener('click', function () {
+                    var name = get('ssoProvider').value;
+                    if (!name || !window.confirm('Anbieter „' + name + '“ löschen? Die Verknüpfungen der Konten gehen verloren.')) return;
+                    delete config.OidConfigs[name];
+                    save();
+                });
+                page.querySelector('.ssoForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var old = get('ssoProvider').value, name = get('ssoName').value.trim();
+                    config.OidConfigs = config.OidConfigs || {};
+                    if (name !== old && config.OidConfigs[name]) {
+                        Dashboard.alert('Einen Anbieter mit diesem Namen gibt es schon.');
+                        return false;
+                    }
+                    var p = config.OidConfigs[old] || {};
+                    fields.forEach(function (f) {
+                        var x = get('sso' + f[0]);
+                        switch (f[1]) {
+                            case 'check': p[f[0]] = x.checked; break;
+                            case 'lines': p[f[0]] = lines(x.value); break;
+                            case 'folders': p[f[0]] = lines(x.value).map(idOf); break;
+                            case 'roles':
+                                p[f[0]] = lines(x.value).map(function (z) {
+                                    var i = z.lastIndexOf(':');
+                                    return { Role: (i < 0 ? z : z.slice(0, i)).trim(), Folders: i < 0 ? [] : z.slice(i + 1).split(',').map(function (n) { return n.trim(); }).filter(Boolean).map(idOf) };
+                                });
+                                break;
+                            default:
+                                if (x.value.trim() === '') delete p[f[0]]; else p[f[0]] = f[1] === 'number' ? parseInt(x.value, 10) : x.value;
+                        }
+                    });
+                    if (old && old !== name) delete config.OidConfigs[old];
+                    config.OidConfigs[name] = p;
+                    save(name);
+                    return false;
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

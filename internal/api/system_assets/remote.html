@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Verbundene Server</title>
+</head>
+<body>
+    <div data-role="page" class="page type-interior pluginConfigurationPage remotePage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
+        <div data-role="content">
+            <div class="content-primary">
+                <div class="sectionTitleContainer flex align-items-center">
+                    <h2 class="sectionTitle">Verbundene Server</h2>
+                </div>
+                <p>Die Bibliotheken eines verbundenen Jellyfin-Servers erscheinen hier wie eigene. Die Dateien bleiben dort: Die Geräte holen sie direkt vom
+                    anderen Server oder, wenn das nicht geht, durch diesen hindurch.</p>
+                <div class="remoteList"></div>
+
+                <h3>Mit Schlüssel verbinden</h3>
+                <p>Ein Server erstellt einen Schlüssel, beliebig viele andere lösen ihn ein. Beide Seiten weisen sich damit gegenseitig aus und sehen danach die Bibliotheken
+                    des anderen. Passwörter braucht es dafür nicht. Auf allen Servern muss JellySwarm laufen.</p>
+                <div class="inputContainer">
+                    <input is="emby-input" type="url" id="pairUrl" label="Adresse dieses Servers" autocomplete="off" />
+                    <div class="fieldDescription">So, wie die anderen Server diesen erreichen.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input type="checkbox" is="emby-checkbox" id="pairGroup" checked /><span>Alle Server untereinander verbinden</span></label>
+                    <div class="fieldDescription checkboxFieldDescription">Wer dazukommt, wird auch mit den übrigen Servern verbunden. Sonst nur mit dem, der den Schlüssel erstellt hat.</div>
+                </div>
+                <div class="checkboxContainer">
+                    <label><input type="checkbox" is="emby-checkbox" id="pairAll" checked /><span>Alle Bibliotheken dieses Servers zeigen, auch künftige</span></label>
+                </div>
+                <div class="pairLibraries" style="display: none;"></div>
+
+                <div class="remoteCard">
+                    <h3>Schlüssel erstellen</h3>
+                    <div class="selectContainer">
+                        <select is="emby-select" id="pairHours" label="Gültig">
+                            <option value="1">1 Stunde</option>
+                            <option value="24" selected>1 Tag</option>
+                            <option value="168">1 Woche</option>
+                            <option value="720">30 Tage</option>
+                        </select>
+                    </div>
+                    <button is="emby-button" type="button" class="raised button-submit emby-button pairCreate"><span>Schlüssel erstellen</span></button>
+                    <div class="pairNew" style="display: none;">
+                        <p>Diesen Schlüssel auf den anderen Servern einlösen. Er wird nur jetzt angezeigt; wer ihn hat, kann sich verbinden.</p>
+                        <textarea class="emby-textarea pairText" readonly rows="4" aria-label="Schlüssel"></textarea>
+                        <button is="emby-button" type="button" class="raised emby-button pairCopy"><span>Kopieren</span></button>
+                    </div>
+                    <div class="pairKeys"></div>
+                </div>
+                <form class="remoteCard pairJoin">
+                    <h3>Schlüssel einlösen</h3>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="pairKey" label="Schlüssel vom anderen Server" autocomplete="off" spellcheck="false" required />
+                    </div>
+                    <button is="emby-button" type="submit" class="raised button-submit emby-button"><span>Verbinden</span></button>
+                </form>
+
+                <details class="remoteManual">
+                    <summary>Original-Jellyfin mit Benutzer und Passwort verbinden</summary>
+                <form class="remoteLogin" style="margin-top: 1em;">
+                    <h3 class="remoteLoginTitle">Server verbinden</h3>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="url" id="remoteUrl" label="Adresse" placeholder="https://jellyfin.example.org" required autocomplete="off" />
+                        <div class="fieldDescription">So, wie dieser Server den anderen erreicht.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="remoteUser" label="Benutzer auf dem anderen Server" autocomplete="off" required />
+                        <div class="fieldDescription">Am besten ein eigenes Konto ohne Verwaltungsrechte. Was es dort sehen darf, erscheint hier.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="password" id="remotePassword" label="Passwort" autocomplete="new-password" />
+                        <div class="fieldDescription">Wird nur zum Anmelden benutzt und nicht gespeichert.</div>
+                    </div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Verbinden</span></button>
+                    <button is="emby-button" type="button" class="raised button-cancel block emby-button remoteCancel" style="display: none;"><span>Abbrechen</span></button>
+                </form>
+                </details>
+            </div>
+        </div>
+        <style>
+            .remoteCard { padding: 1em 1.2em; margin: 0 0 1em; border-radius: .3em; background: rgba(128, 128, 128, .12); }
+            .remoteCard h3 { margin: 0 0 .2em; }
+            .remoteState { opacity: .8; margin-bottom: 1em; overflow-wrap: anywhere; }
+            .remoteError { color: #e57373; }
+            .remoteLibrary { display: flex; gap: 1em; align-items: center; flex-wrap: wrap; }
+            .remoteLibrary .checkboxContainer { margin: 0; min-width: 14em; }
+            .remoteLibrary .inputContainer { flex: 1 1 14em; margin: 0 0 .6em; }
+            .pairText { width: 100%; box-sizing: border-box; font-family: monospace; word-break: break-all; margin: 0 0 .6em; }
+            .pairJoin { max-width: none; }
+            .pairKey { display: flex; gap: 1em; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 1em; }
+            .remoteManual { margin-top: 2em; }
+            .remoteManual summary { cursor: pointer; padding: .5em 0; }
+            .remoteButtons { display: flex; gap: .5em; flex-wrap: wrap; margin-top: 1em; }
+        </style>
+        <script type="text/javascript">
+            (function () {
+                var page = document.querySelector('.remotePage');
+                var get = function (id) { return page.querySelector('#' + id); };
+                var list = page.querySelector('.remoteList'), form = page.querySelector('.remoteLogin');
+                var again = null, timer = 0, fields = 0;
+
+                var call = function (method, path, body, json) {
+                    return ApiClient.ajax({ type: method, url: ApiClient.getUrl('Instant/' + path), data: body ? JSON.stringify(body) : undefined, contentType: 'application/json', dataType: json ? 'json' : undefined });
+                };
+                var send = function (method, path, body) {
+                    return call(method, 'Servers' + path, body, method === 'GET' || body && (!path || path.indexOf('/Login') >= 0));
+                };
+                var failed = function (e) {
+                    Dashboard.hideLoadingMsg();
+                    var show = function (t) {
+                        try { t = JSON.parse(t); t = typeof t === 'string' ? t : t.detail || t.title; } catch (_) { /* Klartext */ }
+                        Dashboard.alert(t || 'Das hat nicht geklappt.');
+                    };
+                    if (e && e.text) e.text().then(show, function () { show(''); }); else show('');
+                };
+                var el = function (tag, attributes, children) {
+                    var e = attributes && attributes.is ? document.createElement(tag, attributes.is) : document.createElement(tag);
+                    Object.keys(attributes || {}).forEach(function (k) {
+                        if (k === 'text') e.textContent = attributes[k]; else if (k === 'on') e.addEventListener('click', attributes[k]); else e.setAttribute(k, attributes[k]);
+                    });
+                    (children || []).forEach(function (c) { e.appendChild(c); });
+                    return e;
+                };
+                var button = function (text, on) {
+                    var b = el('button', { is: 'emby-button', type: 'button', 'class': 'raised emby-button', on: on });
+                    b.appendChild(el('span', { text: text }));
+                    return b;
+                };
+                var input = function (label, value, type) {
+                    // ohne is="emby-input": Das sucht schon beim Erzeugen sein Elternelement
+                    var id = 'remoteField' + fields++, i = el('input', { id: id, 'class': 'emby-input', type: type || 'text', autocomplete: 'off' });
+                    i.value = value || '';
+                    return { field: i, box: el('div', { 'class': 'inputContainer' }, [el('label', { 'class': 'inputLabel inputLabelUnfocused', 'for': id, text: label }), i]) };
+                };
+                var check = function (label, on) {
+                    var c = el('input', { type: 'checkbox', is: 'emby-checkbox' });
+                    c.checked = on;
+                    return { field: c, box: el('div', { 'class': 'checkboxContainer' }, [el('label', {}, [c, el('span', { text: label })])]) };
+                };
+
+                var card = function (s) {
+                    var state = s.UserName + ' auf ' + s.Url + ' · Jellyfin ' + s.Version + (s.IsInstant ? ' (JellySwarm)' : '') + ' · ' +
+                        (s.DateLastSync ? 'zuletzt abgeglichen ' + new Date(s.DateLastSync).toLocaleString() : 'noch nicht abgeglichen');
+                    var name = input('Name', s.Name), url = input('Adresse', s.Url, 'url'), open = input('Adresse für Geräte (wenn sie den Server anders erreichen)', s.PublicUrl, 'url');
+                    var on = check('Eingeschaltet', s.IsEnabled);
+                    var mode = el('select', { is: 'emby-select', label: 'Wiedergabe' });
+                    [['auto', 'Automatisch: direkt, wenn das Gerät den anderen Server erreicht'], ['direct', 'Direkt vom anderen Server'], ['proxy', 'Immer durch diesen Server']].forEach(function (m) { mode.add(new Option(m[1], m[0])); });
+                    mode.value = s.Mode;
+                    var libraries = s.Libraries.map(function (l) {
+                        var c = check(l.Name, !l.IsHidden), t = input('Name hier', l.Title);
+                        t.field.placeholder = l.Name;
+                        return { id: l.Id, on: c.field, title: t.field, box: el('div', { 'class': 'remoteLibrary' }, [c.box, t.box]) };
+                    });
+                    var save = function () {
+                        Dashboard.showLoadingMsg();
+                        send('POST', '/' + s.Id, {
+                            Name: name.field.value.trim(), Url: url.field.value.trim(), PublicUrl: open.field.value.trim(), Mode: mode.value, Enabled: on.field.checked,
+                            Libraries: libraries.map(function (l) { return { Id: l.id, Title: l.title.value.trim(), Hidden: !l.on.checked }; })
+                        }).then(load, failed);
+                    };
+                    var children = [el('h3', { text: s.Name }), el('div', { 'class': 'remoteState', text: state })];
+                    if (s.Access) {
+                        var n = s.Access.Libraries.length;
+                        children.push(el('p', {}, [
+                            document.createTextNode('Mit Schlüssel verbunden. Sieht von hier ' + (s.Access.AllLibraries ? 'alle Bibliotheken' : n === 1 ? 'eine Bibliothek' : n ? n + ' Bibliotheken' : 'keine Bibliothek') + ' · '),
+                            el('a', { is: 'emby-linkbutton', 'class': 'button-link', href: '#/dashboard/users/' + s.Access.UserId + '/access', text: 'Zugriff ändern' })
+                        ]));
+                    }
+                    if (s.LastError) children.push(el('p', { 'class': 'remoteError', text: s.LastError }));
+                    children = children.concat([on.box, name.box, url.box, open.box, el('div', { 'class': 'selectContainer' }, [mode]), el('h4', { text: 'Bibliotheken' })], libraries.map(function (l) { return l.box; }));
+                    children.push(el('div', { 'class': 'remoteButtons' }, [
+                        button('Speichern', save),
+                        button('Jetzt abgleichen', function () { send('POST', '/' + s.Id + '/Sync').then(function () { Dashboard.alert('Der Abgleich läuft.'); watch(); }, failed); }),
+                    ].concat(s.Access ? [] : [button('Neu anmelden', function () { login(s); })], [
+                        button('Trennen', function () {
+                            if (!window.confirm('„' + s.Name + '“ trennen? Seine Bibliotheken verschwinden hier; was Benutzer gesehen und gemerkt haben, bleibt für eine spätere Verbindung erhalten.')) return;
+                            Dashboard.showLoadingMsg();
+                            send('DELETE', '/' + s.Id).then(load, failed);
+                        })
+                    ])));
+                    return el('div', { 'class': 'remoteCard' }, children);
+                };
+
+                var login = function (s) {
+                    again = s;
+                    page.querySelector('.remoteLoginTitle').textContent = s ? 'Bei „' + s.Name + '“ neu anmelden' : 'Server verbinden';
+                    page.querySelector('.remoteCancel').style.display = s ? '' : 'none';
+                    get('remoteUrl').value = s ? s.Url : '';
+                    get('remoteUser').value = s ? s.UserName : '';
+                    get('remotePassword').value = '';
+                    if (s) {
+                        page.querySelector('.remoteManual').open = true;
+                        get('remotePassword').focus();
+                    }
+                };
+                var load = function () {
+                    Dashboard.showLoadingMsg();
+                    return send('GET', '').then(function (l) {
+                        list.replaceChildren.apply(list, l.map(card));
+                        Dashboard.hideLoadingMsg();
+                    }, failed);
+                };
+                // Der erste Abgleich dauert; danach stehen Zeit und Fehler auf der Seite.
+                var watch = function () {
+                    clearTimeout(timer);
+                    timer = setTimeout(function () { if (!list.contains(document.activeElement)) load(); }, 8000);
+                };
+
+                // Mit Schlüssel verbinden
+                var shares = [], created = page.querySelector('.pairNew'), text = page.querySelector('.pairText');
+                var offer = function () {
+                    return {
+                        Url: get('pairUrl').value.trim(), IsGroup: get('pairGroup').checked,
+                        Libraries: get('pairAll').checked ? null : shares.filter(function (l) { return l.on.checked; }).map(function (l) { return l.id; })
+                    };
+                };
+                var keys = function (first) {
+                    return call('GET', 'Keys', null, true).then(function (r) {
+                        if (first) {
+                            get('pairUrl').value = r.Url || ApiClient.serverAddress();
+                            shares = r.Libraries.map(function (l) { var c = check(l.Name, true); return { id: l.Id, on: c.field, box: c.box }; });
+                            var box = page.querySelector('.pairLibraries');
+                            box.replaceChildren.apply(box, shares.map(function (l) { return l.box; }));
+                        }
+                        var rows = page.querySelector('.pairKeys');
+                        rows.replaceChildren.apply(rows, r.Keys.map(function (k) {
+                            return el('div', { 'class': 'pairKey' }, [
+                                el('span', { text: 'Schlüssel vom ' + new Date(k.DateCreated).toLocaleString() + ', gültig bis ' + new Date(k.DateExpires).toLocaleString() + ' · ' + (k.Uses ? k.Uses + '-mal eingelöst' : 'noch nicht eingelöst') }),
+                                button('Zurückziehen', function () { call('DELETE', 'Keys/' + k.Id).then(function () { created.style.display = 'none'; text.value = ''; return keys(); }, failed); })
+                            ]);
+                        }));
+                    }, failed);
+                };
+                get('pairAll').addEventListener('change', function () { page.querySelector('.pairLibraries').style.display = this.checked ? 'none' : ''; });
+                page.querySelector('.pairCreate').addEventListener('click', function () {
+                    var o = offer();
+                    o.Hours = Number(get('pairHours').value);
+                    Dashboard.showLoadingMsg();
+                    call('POST', 'Keys', o, true).then(function (k) {
+                        text.value = k.Key;
+                        created.style.display = '';
+                        text.select();
+                        Dashboard.hideLoadingMsg();
+                        return keys();
+                    }, failed);
+                });
+                page.querySelector('.pairCopy').addEventListener('click', function () {
+                    var label = this.querySelector('span');
+                    var done = function () { label.textContent = 'Kopiert'; setTimeout(function () { label.textContent = 'Kopieren'; }, 2000); };
+                    var old = function () { text.select(); if (document.execCommand('copy')) done(); }; // ohne HTTPS gibt es navigator.clipboard nicht
+                    if (navigator.clipboard) navigator.clipboard.writeText(text.value).then(done, old); else old();
+                });
+                page.querySelector('.pairJoin').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var o = offer();
+                    o.Key = get('pairKey').value;
+                    Dashboard.showLoadingMsg();
+                    call('POST', 'Join', o, true).then(function (l) {
+                        get('pairKey').value = '';
+                        Dashboard.alert({ title: 'Server verbinden', message: l.map(function (x) {
+                            return el('span', { text: x.Name + ': ' + (x.Error ? 'nicht verbunden. ' + x.Error : x.Warning ? 'verbunden. ' + x.Warning : 'verbunden') }).innerHTML; // maskiert: Der Dialog versteht HTML
+                        }).join('<br>') });
+                        return load();
+                    }, failed).then(watch);
+                    return false;
+                });
+
+                page.addEventListener('pageshow', function () { login(null); load(); keys(true); });
+                page.addEventListener('pagehide', function () { clearTimeout(timer); });
+                page.querySelector('.remoteCancel').addEventListener('click', function () { login(null); });
+                form.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    send('POST', again ? '/' + again.Id + '/Login' : '', { Url: get('remoteUrl').value.trim(), Username: get('remoteUser').value.trim(), Password: get('remotePassword').value })
+                        .then(function () { login(null); return load(); }, failed).then(watch);
+                    return false;
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

@@ -1,0 +1,10 @@
+/bin/
+/dist/
+/daten/
+*.db
+*.db-wal
+*.db-shm
+.env
+!**/testdata/**
+/programme/
+/pakete/

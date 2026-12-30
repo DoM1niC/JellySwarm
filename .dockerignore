@@ -1,0 +1,22 @@
+# Klein halten, was an den Docker-Daemon geht
+.git
+.gitea
+deploy
+scripts
+test
+tools
+**/testdata
+**/*_test.go
+programme
+pakete
+
+# Daten, Zustand, Geheimnisse: nichts davon gehört je in ein Image
+.env
+.env.*
+daten
+dist
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.md

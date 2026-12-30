@@ -1,0 +1,121 @@
+name: Docker Image
+
+# Baut das Image des Servers für x64 und arm64, für beide unter demselben Namen:
+#   git.3dns.eu/dom1nic/jellyswarm:nightly
+# „latest“ ist dasselbe. Die Programme für Installationen ohne Docker baut programme.yml.
+# Aufbau wie beim 3DNS Meet Server (3DNS/meet_server); Verbesserungen bitte an beiden Stellen.
+#
+# Versionen gibt es nicht: Jeder Bau überschreibt den vorigen. Der Commit steht als Label darin:
+#   docker inspect --format '{{json .Config.Labels}}' git.3dns.eu/dom1nic/jellyswarm:nightly
+#
+# Läuft bei jedem Push auf main und von Hand. Kommen Pushes schnell nacheinander, baut nur der
+# Lauf zum neuesten Stand.
+#
+# Der Server entsteht ohne Emulation. Nur den Startversuch der letzten Stufe macht für arm64 der
+# Emulator, den BuildKit selbst mitbringt; auf dem Runner ist dafür nichts einzurichten. Fertige
+# Stufen liegen im Paket jellyswarm-buildcache.
+#
+# Secrets: REGISTRY_TOKEN (PAT mit write:package). Ohne ihn werden GITEA_TOKEN und
+# github.token probiert. Bewusst ohne fremde Actions: Gitea-Runner haben nicht jede.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Zusätzlicher Tag (optional, z. B. "test")'
+        required: false
+        default: ''
+  push:
+    branches: [main]
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    env:
+      # Eigener Builder je Lauf: Der letzte Schritt räumt ihn ab, ohne einem gleichzeitigen
+      # zweiten Lauf seinen zu nehmen.
+      BUILDER: jellyswarmbuilder-${{ github.run_id }}
+      PLATTFORMEN: linux/amd64,linux/arm64
+      SERVER: ${{ github.server_url }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+      REF: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stand und Namen bestimmen
+        id: ziel
+        env:
+          EVENT: ${{ github.event_name }}
+          EXTRA: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          # Lässt sich der Kopf von main nicht lesen, wird gebaut: lieber einmal zu oft.
+          KOPF="$(git ls-remote origin "refs/heads/$REF" 2>/dev/null | cut -f1 || true)"
+          if [ "$EVENT" = push ] && [ -n "$KOPF" ] && [ "$KOPF" != "$SHA" ]; then
+            echo "main ist schon bei ${KOPF:0:8}, das baut der neuere Lauf."
+            exit 0
+          fi
+          REGISTRY="${SERVER#*://}"
+          PAKET="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+          TAGS="--tag $REGISTRY/$PAKET:nightly --tag $REGISTRY/$PAKET:latest"
+          [ -z "${EXTRA:-}" ] || TAGS="$TAGS --tag $REGISTRY/$PAKET:$EXTRA"
+          {
+            echo "bauen=ja"
+            echo "registry=$REGISTRY"
+            echo "paket=$PAKET"
+            echo "tags=$TAGS"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: An der Registry anmelden
+        if: steps.ziel.outputs.bauen == 'ja'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          AUTO_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          REGISTRY: ${{ steps.ziel.outputs.registry }}
+          PAKET: ${{ steps.ziel.outputs.paket }}
+        run: |
+          set -uo pipefail
+          # /v2/token antwortet auch ohne gültige Anmeldung mit 200. Ob das Token schreiben
+          # darf, steht in der Nutzlast: {"UserID":1,"Scope":"write:package"}, anonym ist -1.
+          for name in REGISTRY_TOKEN GITEA_TOKEN AUTO_TOKEN; do
+            tok="$(printf '%s' "${!name:-}" | tr -d '[:space:]')" # mitkopierte Zeilenumbrüche
+            [ -n "$tok" ] || { echo "$name: nicht gesetzt"; continue; }
+            last="$(curl -s --max-time 15 -u "$ACTOR:$tok" "https://$REGISTRY/v2/token?service=container_registry&scope=repository:$PAKET:pull,push" |
+              sed -n 's/.*"token":"[^."]*\.\([^."]*\)\..*/\1/p' | tr '_-' '/+')"
+            while [ $((${#last} % 4)) -ne 0 ]; do last="$last="; done
+            recht="$(printf '%s' "$last" | base64 -d 2>/dev/null)"
+            if grep -q '"UserID":[1-9]' <<<"$recht" && grep -qE '"Scope":"([^"]*write:package|all)' <<<"$recht"; then
+              echo "$name: darf schreiben"
+              printf '%s' "$tok" | docker login "$REGISTRY" -u "$ACTOR" --password-stdin
+              exit
+            fi
+            echo "$name: abgelehnt oder ohne write:package"
+          done
+          echo "Kein Token darf schreiben. In Gitea unter Einstellungen › Anwendungen eines mit write:package anlegen und als Secret REGISTRY_TOKEN hinterlegen." >&2
+          exit 1
+
+      - name: Image bauen und ablegen
+        if: steps.ziel.outputs.bauen == 'ja'
+        env:
+          CACHE: ${{ steps.ziel.outputs.registry }}/${{ steps.ziel.outputs.paket }}-buildcache:cache
+          TAGS: ${{ steps.ziel.outputs.tags }}
+        run: |
+          set -euo pipefail
+          docker buildx create --name "$BUILDER" --driver docker-container --bootstrap
+          docker buildx build . --builder "$BUILDER" --platform "$PLATTFORMEN" \
+            $TAGS --push --provenance=false \
+            --cache-from "type=registry,ref=$CACHE" --cache-to "type=registry,ref=$CACHE,mode=max" \
+            --label "org.opencontainers.image.title=JellySwarm" \
+            --label "org.opencontainers.image.source=$SERVER/$REPO" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            --label "org.opencontainers.image.ref.name=$REF" \
+            --label "org.opencontainers.image.version=nightly"
+
+      # Den Container räumt der Runner weg, das Volume mit dem Zustand nicht: So wuchs es
+      # einmal auf 19 GB.
+      - name: Builder abräumen
+        if: always()
+        run: docker buildx rm --force "$BUILDER" || true

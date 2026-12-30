@@ -1,0 +1,533 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/event"
+	"git.3dns.eu/3DNS/instant-server/internal/store"
+)
+
+const (
+	idleCheck     = 5 * time.Minute // so lange darf ein Client bei laufender Wiedergabe schweigen
+	inactiveCheck = time.Minute
+	reportTimeout = 30 * time.Second
+)
+
+// auto schreibt die Stelle einer laufenden Wiedergabe sekündlich fort, solange der Client nichts Neues meldet (StartAutomaticProgress).
+type auto struct {
+	t     *time.Timer
+	info  dto.PlaybackProgressInfo
+	item  *store.Item
+	users []*store.User
+}
+
+// stopAuto: mu ist gehalten.
+func (s *sess) stopAuto() {
+	if s.auto != nil && s.auto.t != nil {
+		s.auto.t.Stop()
+	}
+	s.auto = nil
+}
+
+// startAuto: mu ist gehalten.
+func (m *Manager) startAuto(s *sess, i dto.PlaybackProgressInfo, item *store.Item, users []*store.User) {
+	s.stopAuto()
+	s.checkInPos = i.PositionTicks
+	if s.ended {
+		return
+	}
+	a := &auto{info: i, item: item, users: users}
+	s.auto = a
+	if !i.IsPaused {
+		a.t = time.AfterFunc(time.Second, func() { m.tick(s, a) })
+	}
+}
+
+func (m *Manager) tick(s *sess, a *auto) {
+	defer m.guard("fortgeschriebene Wiedergabe")
+	s.op.Lock()
+	defer s.op.Unlock()
+	m.mu.Lock()
+	if s.auto != a || s.ended {
+		m.mu.Unlock()
+		return
+	}
+	pos := max(0, dto.V(a.info.PositionTicks)) + dto.TicksPerSecond
+	if i := a.info.Item; i != nil && i.RunTimeTicks != nil && pos >= *i.RunTimeTicks {
+		m.mu.Unlock()
+		return // nicht über das Ende hinaus
+	}
+	a.info.PositionTicks, s.play.PositionTicks = &pos, &pos
+	s.last = dto.Now()
+	e := m.playback(event.PlaybackProgress, s, a.item, a.users, &pos, a.info.PlaySessionId)
+	e.IsAutomated = true
+	a.t.Reset(time.Second)
+	m.mu.Unlock()
+	m.Bus.Publish(e)
+	m.notify(feedSessions, false)
+}
+
+// playback baut ein Ereignis; mu ist gehalten.
+func (m *Manager) playback(k event.PlaybackKind, s *sess, i *store.Item, u []*store.User, pos *int64, playSession string) event.Playback {
+	return event.Playback{Kind: k, Users: u, Item: i, Session: s.dto(m.ServerID), PositionTicks: pos, PlaySessionID: playSession, MediaSourceID: s.play.MediaSourceId, IsPaused: s.play.IsPaused}
+}
+
+// report löst eine Meldung von der Anfrage: Sie soll auch dann gespeichert werden, wenn der Client schon wieder weg ist.
+func report(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), reportTimeout)
+}
+
+// visibleItem lädt einen Eintrag; nil, wenn es ihn nicht gibt oder der Benutzer ihn nicht sehen darf. Das Original prüft Letzteres nicht und
+// verrät in der Sitzung so Einzelheiten gesperrter Titel.
+func (m *Manager) visibleItem(ctx context.Context, user, id dto.ID) (*store.Item, error) {
+	if id.IsEmpty() {
+		return nil, nil
+	}
+	i, err := m.Store.Item(ctx, id)
+	if err != nil || i == nil || user.IsEmpty() {
+		return i, err
+	}
+	u, err := m.Store.User(ctx, user)
+	if err != nil || u == nil {
+		return nil, err
+	}
+	ok, err := m.Store.Visible(ctx, u, i)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return i, nil
+}
+
+// playing liefert den Eintrag einer Meldung und merkt ihn sich für die nächsten; op ist gehalten.
+func (m *Manager) playing(ctx context.Context, s *sess, id dto.ID) (*store.Item, error) {
+	if id.IsEmpty() {
+		return nil, nil
+	}
+	m.mu.Lock()
+	i, user := s.item, s.user
+	m.mu.Unlock()
+	if i != nil && i.ID == id {
+		return i, nil
+	}
+	i, err := m.visibleItem(ctx, user, id)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	s.item = i
+	m.mu.Unlock()
+	return i, nil
+}
+
+// source sucht die laufende Quelle; nil, wenn es keine gibt.
+func (m *Manager) source(ctx context.Context, i *store.Item, mediaSourceID, liveStreamID string) *dto.MediaSourceInfo {
+	if !i.IsVideo() && !i.IsAudio() && !i.Is(dto.BaseItemKindTvChannel, dto.BaseItemKindLiveTvChannel) {
+		return nil
+	}
+	if m.MediaSource != nil {
+		q, err := m.MediaSource(ctx, i, mediaSourceID, liveStreamID)
+		if err != nil {
+			m.Log.Debug("Quelle der Wiedergabe nicht gefunden", "eintrag", i.ID, "fehler", err)
+		}
+		return q
+	}
+	v, err := m.version(ctx, i, mediaSourceID)
+	if err == nil {
+		var l map[dto.ID][]dto.MediaStream
+		if l, err = m.Store.Streams(ctx, v.ID); err == nil {
+			return &dto.MediaSourceInfo{Id: v.ID.String(), RunTimeTicks: v.RunTimeTicks, MediaStreams: l[v.ID]}
+		}
+	}
+	m.Log.Warn("Spuren der Wiedergabe nicht lesbar", "eintrag", i.ID, "fehler", err)
+	return nil
+}
+
+// describe ist GetItemInfo.
+func (m *Manager) describe(ctx context.Context, i *store.Item, q *dto.MediaSourceInfo) *dto.BaseItemDto {
+	var d *dto.BaseItemDto
+	if m.ItemDto != nil {
+		var err error
+		if d, err = m.ItemDto(ctx, i); err != nil {
+			m.Log.Warn("Eintrag der Wiedergabe unvollständig", "eintrag", i.ID, "fehler", err)
+		}
+	}
+	if d == nil {
+		d = &dto.BaseItemDto{Id: i.ID, ServerId: m.ServerID, Name: i.Name, Type: i.Kind, MediaType: i.MediaType, IsFolder: &i.IsFolder, RunTimeTicks: i.RunTimeTicks,
+			SeriesName: i.SeriesName, SeriesId: i.SeriesID.Ptr(), IndexNumber: i.IndexNumber, ParentIndexNumber: i.ParentIndexNumber, Album: i.Album, Artists: i.Artists}
+	}
+	if q != nil {
+		d.MediaStreams = append([]dto.MediaStream{}, q.MediaStreams...)
+	}
+	return d
+}
+
+// describePlaying füllt i.Item. Kennt der Server den Eintrag, gilt seine eigene Beschreibung und nicht die des Clients.
+func (m *Manager) describePlaying(ctx context.Context, s *sess, item *store.Item, id dto.ID, mediaSourceID, liveStreamID string, vom *dto.BaseItemDto, laufzeit bool) *dto.BaseItemDto {
+	if item == nil {
+		return vom
+	}
+	m.mu.Lock()
+	d := s.nowPlaying
+	m.mu.Unlock()
+	if d != nil && d.Id == id {
+		return d
+	}
+	q := m.source(ctx, item, mediaSourceID, liveStreamID)
+	d = m.describe(ctx, item, q)
+	if laufzeit && q != nil {
+		d.RunTimeTicks = q.RunTimeTicks
+	}
+	return d
+}
+
+// update ist UpdateNowPlayingItem.
+func (m *Manager) update(ctx context.Context, s *sess, i *dto.PlaybackProgressInfo, item *store.Item) {
+	if i.MediaSourceId == "" {
+		i.MediaSourceId = i.ItemId.String()
+	}
+	i.Item = m.describePlaying(ctx, s, item, i.ItemId, i.MediaSourceId, i.LiveStreamId, i.Item, true)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	jetzt := dto.Now()
+	s.nowPlaying, s.last, s.checkIn = i.Item, jetzt, jetzt
+	if !i.IsPaused {
+		s.paused = dto.Time{}
+	} else if s.paused.IsZero() {
+		s.paused = jetzt
+	}
+	s.play = dto.PlayerStateInfo{IsPaused: i.IsPaused, PositionTicks: i.PositionTicks, MediaSourceId: i.MediaSourceId, LiveStreamId: i.LiveStreamId, CanSeek: i.CanSeek,
+		IsMuted: i.IsMuted, VolumeLevel: i.VolumeLevel, AudioStreamIndex: i.AudioStreamIndex, SubtitleStreamIndex: i.SubtitleStreamIndex, PlayMethod: dto.P(i.PlayMethod),
+		RepeatMode: i.RepeatMode, PlaybackOrder: i.PlaybackOrder}
+	s.playlistItem = i.PlaylistItemId
+	if i.PlayMethod != dto.PlayMethodTranscode {
+		m.setTranscoding(s.deviceID, nil)
+	}
+}
+
+// users sind die Benutzer einer Sitzung, der eigentliche zuerst.
+func (m *Manager) users(ctx context.Context, s *sess) ([]*store.User, error) {
+	m.mu.Lock()
+	ids := []dto.ID{s.user}
+	for _, x := range s.extra {
+		ids = append(ids, x.UserId)
+	}
+	m.mu.Unlock()
+	if ids[0].IsEmpty() {
+		return nil, nil
+	}
+	var l []*store.User
+	for n, id := range ids {
+		u, err := m.Store.User(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if u != nil {
+			l = append(l, u)
+		} else if n == 0 {
+			return nil, errors.New("Benutzer der Sitzung gibt es nicht mehr")
+		}
+	}
+	return l, nil
+}
+
+func normalize(i *dto.PlaybackProgressInfo) {
+	if i.PlayMethod == "" {
+		i.PlayMethod = dto.PlayMethodTranscode
+	}
+	if i.RepeatMode == "" {
+		i.RepeatMode = dto.RepeatModeRepeatNone
+	}
+	if i.PlaybackOrder == "" {
+		i.PlaybackOrder = dto.PlaybackOrderDefault
+	}
+}
+
+// PlaybackStart meldet den Beginn einer Wiedergabe (OnPlaybackStart).
+func (m *Manager) PlaybackStart(ctx context.Context, id string, start dto.PlaybackStartInfo) error {
+	i := dto.PlaybackProgressInfo(start)
+	normalize(&i)
+	s := m.find(id)
+	if s == nil {
+		return ErrNotFound
+	}
+	ctx, cancel := report(ctx)
+	defer cancel()
+	s.op.Lock()
+	defer s.op.Unlock()
+	item, err := m.playing(ctx, s, i.ItemId)
+	if err != nil {
+		return err
+	}
+	m.update(ctx, s, &i, item)
+	users, err := m.users(ctx, s)
+	if err != nil {
+		return err
+	}
+	if item != nil {
+		v, err := m.version(ctx, item, i.MediaSourceId)
+		if err != nil {
+			return err
+		}
+		for _, u := range users {
+			if err := m.started(ctx, u, v); err != nil {
+				return err
+			}
+		}
+	}
+	m.mu.Lock()
+	m.startAuto(s, i, item, users)
+	m.mapLive(i.LiveStreamId, id, i.PlaySessionId)
+	m.startChecks()
+	e := m.playback(event.PlaybackStarted, s, item, users, i.PositionTicks, i.PlaySessionId)
+	m.mu.Unlock()
+	m.Bus.Publish(e)
+	m.notify(feedSessions, true)
+	return nil
+}
+
+// PlaybackProgress meldet den Stand einer Wiedergabe (OnPlaybackProgress). Eine unbekannte Sitzung ist wie im Original kein Fehler.
+func (m *Manager) PlaybackProgress(ctx context.Context, id string, i dto.PlaybackProgressInfo) error {
+	normalize(&i)
+	s := m.find(id)
+	if s == nil {
+		return nil
+	}
+	ctx, cancel := report(ctx)
+	defer cancel()
+	s.op.Lock()
+	defer s.op.Unlock()
+	item, err := m.playing(ctx, s, i.ItemId)
+	if err != nil {
+		return err
+	}
+	m.update(ctx, s, &i, item)
+	users, err := m.users(ctx, s)
+	if err != nil {
+		return err
+	}
+	if item != nil {
+		v, err := m.version(ctx, item, i.MediaSourceId)
+		if err != nil {
+			return err
+		}
+		for _, u := range users {
+			if err := m.progressed(ctx, u, v, &i); err != nil {
+				return err
+			}
+		}
+	}
+	m.mu.Lock()
+	m.mapLive(i.LiveStreamId, id, i.PlaySessionId)
+	m.startAuto(s, i, item, users)
+	m.startChecks()
+	e := m.playback(event.PlaybackProgress, s, item, users, i.PositionTicks, i.PlaySessionId)
+	m.mu.Unlock()
+	m.Bus.Publish(e)
+	m.notify(feedSessions, true)
+	return nil
+}
+
+// PlaybackStopped meldet das Ende einer Wiedergabe (OnPlaybackStopped).
+func (m *Manager) PlaybackStopped(ctx context.Context, id string, i dto.PlaybackStopInfo) error {
+	s := m.find(id)
+	if s == nil {
+		return ErrNotFound
+	}
+	ctx, cancel := report(ctx)
+	defer cancel()
+	s.op.Lock()
+	defer s.op.Unlock()
+	return m.stopped(ctx, s, i)
+}
+
+// stopped: op ist gehalten.
+func (m *Manager) stopped(ctx context.Context, s *sess, i dto.PlaybackStopInfo) error {
+	m.mu.Lock()
+	s.stopAuto()
+	m.mu.Unlock()
+	if i.PositionTicks != nil && *i.PositionTicks < 0 {
+		if i.LiveStreamId != "" { // sonst bliebe der Tuner belegt
+			m.closeLive(i.LiveStreamId, s.id)
+		}
+		return fmt.Errorf("%w: negative Stelle", ErrInvalid)
+	}
+	item, err := m.playing(ctx, s, i.ItemId)
+	if err != nil {
+		return err
+	}
+	if i.MediaSourceId == "" {
+		i.MediaSourceId = i.ItemId.String()
+	}
+	i.Item = m.describePlaying(ctx, s, item, i.ItemId, i.MediaSourceId, i.LiveStreamId, i.Item, false)
+	m.mu.Lock()
+	if i.NowPlayingQueue != nil {
+		s.queue = i.NowPlayingQueue
+	}
+	s.playlistItem, s.nowPlaying, s.item, s.play = i.PlaylistItemId, nil, nil, newPlayState()
+	m.setTranscoding(s.deviceID, nil)
+	m.mu.Unlock()
+
+	users, err := m.users(ctx, s)
+	if err != nil {
+		return err
+	}
+	fertig := false
+	if item != nil && !i.Failed {
+		v, err := m.version(ctx, item, i.MediaSourceId)
+		if err != nil {
+			return err
+		}
+		for _, u := range users {
+			if fertig, err = m.finished(ctx, u, v, i.PositionTicks); err != nil {
+				return err
+			}
+		}
+	}
+	if i.LiveStreamId != "" {
+		m.closeLive(i.LiveStreamId, s.id)
+	}
+	m.mu.Lock()
+	e := m.playback(event.PlaybackStopped, s, item, users, i.PositionTicks, i.PlaySessionId)
+	m.mu.Unlock()
+	e.MediaSourceID, e.PlayedToCompletion = i.MediaSourceId, fertig
+	// Wer das Ereignis liest, will wissen, was lief; in der Sitzung selbst steht es nicht mehr.
+	e.Session.NowPlayingItem = i.Item
+	m.Bus.Publish(e)
+	m.notify(feedSessions, true)
+	return nil
+}
+
+// mapLive vermerkt, welche Wiedergabe einen Live-Stream benutzt; mu ist gehalten.
+func (m *Manager) mapLive(live, sitzung, wiedergabe string) {
+	if live == "" || m.closed {
+		return
+	}
+	l := m.live[live]
+	if l == nil {
+		l = map[string]string{}
+		m.live[live] = l
+	}
+	alt, da := l[sitzung]
+	switch {
+	case wiedergabe == "" && !da:
+		l[sitzung] = ""
+	case wiedergabe != "" && alt != wiedergabe:
+		if alt != "" {
+			delete(l, alt)
+		}
+		l[sitzung], l[wiedergabe] = wiedergabe, sitzung
+	}
+}
+
+// closeLive gibt einen Live-Stream frei, den die Sitzung oder Wiedergabe wer benutzt hat (CloseLiveStreamIfNeeded).
+func (m *Manager) closeLive(live, wer string) {
+	m.mu.Lock()
+	zu := true
+	if l, da := m.live[live]; da {
+		var partner string
+		if partner, zu = l[wer]; zu {
+			delete(l, wer)
+			delete(l, partner)
+		}
+		if len(l) == 0 {
+			delete(m.live, live)
+		}
+	}
+	m.mu.Unlock()
+	if zu && m.CloseLiveStream != nil {
+		m.CloseLiveStream(live)
+	}
+}
+
+// startChecks stellt die Prüfungen auf verstummte und zu lange angehaltene Wiedergaben scharf; mu ist gehalten.
+func (m *Manager) startChecks() {
+	if m.closed {
+		return
+	}
+	if m.idle == nil {
+		m.idle = time.AfterFunc(idleCheck, m.checkIdle)
+	}
+	if m.inactive == nil && m.Config.Server().InactiveSessionThreshold > 0 {
+		m.inactive = time.AfterFunc(inactiveCheck, m.checkInactive)
+	}
+}
+
+// checkIdle beendet Wiedergaben, von denen der Client nichts mehr hören lässt, an der zuletzt gemeldeten Stelle.
+func (m *Manager) checkIdle() {
+	defer m.guard("Leerlaufprüfung")
+	m.mu.Lock()
+	var l []*sess
+	spielt := false
+	for _, s := range m.sessions {
+		if s.nowPlaying != nil {
+			spielt = true
+			if time.Since(s.checkIn.Time) >= idleCheck {
+				l = append(l, s)
+			}
+		}
+	}
+	m.idle = nil
+	if spielt && !m.closed {
+		m.idle = time.AfterFunc(idleCheck, m.checkIdle)
+	}
+	m.mu.Unlock()
+	for _, s := range l {
+		m.stopIdle(s)
+	}
+}
+
+func (m *Manager) stopIdle(s *sess) {
+	ctx, cancel := report(m.ctx)
+	defer cancel()
+	s.op.Lock()
+	defer s.op.Unlock()
+	m.mu.Lock()
+	d := s.nowPlaying
+	if s.ended || d == nil || time.Since(s.checkIn.Time) < idleCheck { // inzwischen doch gemeldet
+		m.mu.Unlock()
+		return
+	}
+	i := dto.PlaybackStopInfo{Item: d, ItemId: d.Id, SessionId: s.id, MediaSourceId: s.play.MediaSourceId, LiveStreamId: s.play.LiveStreamId, PositionTicks: s.checkInPos}
+	m.mu.Unlock()
+	if p := i.PositionTicks; p != nil && *p < 0 {
+		i.PositionTicks = nil
+		i.Failed = true
+	}
+	if err := m.stopped(ctx, s, i); err != nil {
+		m.Log.Warn("Verstummte Wiedergabe nicht beendet", "fehler", err)
+	}
+}
+
+// checkInactive hält Wiedergaben an, die länger als erlaubt auf Pause stehen.
+func (m *Manager) checkInactive() {
+	defer m.guard("Pausenprüfung")
+	grenze := time.Duration(m.Config.Server().InactiveSessionThreshold) * time.Minute
+	type ziel struct {
+		id, user string
+		pos      *int64
+	}
+	var l []ziel
+	spielt := false
+	m.mu.Lock()
+	for _, s := range m.sessions {
+		if s.nowPlaying == nil {
+			continue
+		}
+		spielt = true
+		if grenze > 0 && s.play.IsPaused && !s.paused.IsZero() && time.Since(s.paused.Time) > grenze {
+			l = append(l, ziel{s.id, s.user.Dashed(), s.play.PositionTicks})
+		}
+	}
+	m.inactive = nil
+	if spielt && grenze > 0 && !m.closed {
+		m.inactive = time.AfterFunc(inactiveCheck, m.checkInactive)
+	}
+	m.mu.Unlock()
+	for _, z := range l {
+		_ = m.SendPlaystate(m.ctx, z.id, z.id, dto.PlaystateRequest{Command: dto.PlaystateCommandStop, ControllingUserId: z.user, SeekPositionTicks: z.pos})
+	}
+}
