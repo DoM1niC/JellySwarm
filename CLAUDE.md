@@ -18,7 +18,7 @@ Neubau des Jellyfin-Servers in Go für 3DNS („Instant Streaming“). Vorbild i
 
 ## Verwaltung (`/admin`) und Statistik
 `internal/api/admin/` ist die zweite Weboberfläche: ES-Module ohne Bauschritt, per `go:embed` im Programm. Fremde Texte nur über `h(…)`/`textContent`, nie als HTML.
-Listen immer über `listing(…)` aus `js/core.js` (Suche, Filter, Sortierung, Seiten, Stand in der Adresse). Neue Einstellungen in `js/settings.js` nur, wenn der Server sie auswertet; die Suche (Strg+K) findet sie von selbst. Die Aufzeichnung steht in `internal/stats`, die Tabelle ist `InstantPlaybacks`.
+Listen immer über `listing(…)` aus `js/core.js` (Suche, Filter, Sortierung, Seiten, Stand in der Adresse). Das Aussehen (`app.css`) folgt dem Webclient: Glas, Pillen, Inter; hell und dunkel. Neue Einstellungen in `js/settings.js` nur, wenn der Server sie auswertet; die Suche (Strg+K) findet sie von selbst. Die Aufzeichnung steht in `internal/stats`, die Tabelle ist `InstantPlaybacks`.
 `deploy/beispiele/` sind öffentliche Vorlagen: neutrale Namen, nach Änderungen wirklich starten.
 
 ## Bauen und testen
@@ -30,8 +30,10 @@ Ein Scan ohne Änderungen an den Dateien darf am Bestand nichts ändern (`TestSc
 
 ## Repository
 `https://git.3dns.eu/dom1nic/JellySwarm` ist **öffentlich**, nur Branch `main`. Jeder Push baut dort das Image und die Programme „nightly“ (`.gitea/workflows`, Aufbau wie 3DNS/meet_server).
+Die eigene Oberfläche (`/app`) und die Desktop-Apps liegen in `../webclient` (`dom1nic/JellySwarm_webclient`, pnpm). Das `Dockerfile` nimmt sie aus deren Release „nightly“: nach Änderungen dort erst
+diesen Lauf abwarten, dann hier pushen oder den Workflow „image“ starten.
 Keine Zugangsdaten, Kundennamen oder Auszüge aus der Produktion einchecken.
 
 ## Produktion
-Läuft auf `nas` als Container `jellyfin` (Compose in `/opt/jellyfin`), rund 30 Leute schauen dort. Ausrollen nur mit `scripts/nas.sh`: wartet auf Leerlauf,
+Läuft auf `nas` als Container `jellyfin` (Compose in `/opt/jellyfin`), rund 30 Leute schauen dort. Ausrollen nur mit `scripts/nas.sh` (nimmt das fertige Abbild zum aktuellen Commit aus der Registry): wartet auf Leerlauf,
 sichert, prüft, rollt bei Fehlern selbst zurück. Zurück zum Original: `/opt/jellyfin/instant/zurueck.sh`.
