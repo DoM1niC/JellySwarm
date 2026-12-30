@@ -170,6 +170,7 @@ func New(cfg Config) *Set {
 		src: src("tmdb", 25*time.Millisecond, 40, cfg.TMDb.APIKey)}
 	om := &omdb{cfg: cfg.OMDb, base: base("omdb", "https://www.omdbapi.com/"),
 		src: src("omdb", 200*time.Millisecond, 5, cfg.OMDb.APIKey)}
+	om.src.patience, om.src.retries = 8*time.Second, 1 // lässt Anfragen gern ganz hängen; für ein paar Wertungen soll kein Scan warten
 	tv := &tvdb{cfg: cfg.TVDB, base: base("tvdb", "https://api4.thetvdb.com/v4"),
 		src: src("tvdb", 50*time.Millisecond, 20, cfg.TVDB.APIKey, cfg.TVDB.PIN)}
 	mz := &tvmaze{base: base("tvmaze", "https://api.tvmaze.com"), src: src("tvmaze", 500*time.Millisecond, 10)}

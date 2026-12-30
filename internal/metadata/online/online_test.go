@@ -152,6 +152,28 @@ func TestRetry(t *testing.T) {
 	}
 }
 
+// Ein Anbieter, der nie antwortet, hält nicht länger auf als erlaubt.
+func TestPatience(t *testing.T) {
+	t.Parallel()
+	var n atomic.Int32
+	s, u := testSource(t, "", func(w http.ResponseWriter, r *http.Request) {
+		if n.Add(1) == 1 {
+			<-r.Context().Done()
+			return
+		}
+		_, _ = io.WriteString(w, `{"a":1}`)
+	})
+	s.patience, s.retries = 100*time.Millisecond, 1
+	var v struct{ A int }
+	start := time.Now()
+	if ok, err := s.get(t.Context(), request{url: u}, &v); !ok || err != nil || v.A != 1 || n.Load() != 2 {
+		t.Fatal(ok, err, v, n.Load())
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatal(d)
+	}
+}
+
 func TestLenientFields(t *testing.T) {
 	t.Parallel()
 	s, u := testSource(t, "", func(w http.ResponseWriter, r *http.Request) {

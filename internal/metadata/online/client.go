@@ -43,6 +43,7 @@ type source struct {
 	flight    singleflight.Group
 	limit     limiter
 	retries   int
+	patience  time.Duration // so lange darf ein Versuch dauern; 0 = Grenzen des Clients
 	minDelay  time.Duration
 	maxDelay  time.Duration
 	secrets   []string // Schlüssel, die in keiner Meldung und keinem Dateinamen vorkommen dürfen
@@ -185,6 +186,11 @@ func (s *source) load(ctx context.Context, r request) ([]byte, error) {
 }
 
 func (s *source) once(ctx context.Context, r request, renew bool) ([]byte, int, http.Header, error) {
+	if s.patience > 0 {
+		c, cancel := context.WithTimeout(ctx, s.patience)
+		defer cancel()
+		ctx = c
+	}
 	method, body := http.MethodGet, io.Reader(nil)
 	if r.body != nil {
 		method, body = http.MethodPost, bytes.NewReader(r.body)
