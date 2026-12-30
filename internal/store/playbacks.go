@@ -34,6 +34,8 @@ type PlaybackFilter struct {
 	User, Item, Series dto.ID
 	Kinds              []Kind
 	Search             string
+	Outcome            string // finished, open oder unknown; sonst alles
+	Method, Client     string
 	Newest             bool // jüngste zuerst
 	Start, Limit       int
 }
@@ -62,6 +64,20 @@ func (f *PlaybackFilter) where(d db.Dialect) (string, []any) {
 		}
 		q, v := db.InStrings(d, `"Kind"`, l)
 		add(q, v)
+	}
+	switch f.Outcome {
+	case "finished":
+		add(`"IsCompleted"`)
+	case "open":
+		add(`NOT "IsCompleted" AND "RunTimeTicks" > 0`)
+	case "unknown":
+		add(`NOT "IsCompleted" AND "RunTimeTicks" <= 0`)
+	}
+	if f.Method != "" {
+		add(`"Method" = ?`, f.Method)
+	}
+	if f.Client != "" {
+		add(`"Client" = ?`, f.Client)
 	}
 	if t := strings.ToLower(strings.TrimSpace(f.Search)); t != "" {
 		t = "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(t) + "%"
@@ -105,6 +121,17 @@ func (s *Store) Playbacks(ctx context.Context, f PlaybackFilter) ([]*Playback, e
 func (s *Store) PlaybackCount(ctx context.Context, f PlaybackFilter) (n int, err error) {
 	w, a := f.where(s.DB.Dialect())
 	return n, s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM "InstantPlaybacks"`+w, a...).Scan(&n)
+}
+
+// PlaybackClients nennt alle Programme, mit denen etwas gesehen wurde.
+func (s *Store) PlaybackClients(ctx context.Context) ([]string, error) {
+	var l []string
+	return l, s.each(ctx, `SELECT DISTINCT "Client" FROM "InstantPlaybacks" WHERE "Client" <> '' ORDER BY "Client"`, nil, func(r *sql.Rows) error {
+		var n string
+		err := r.Scan(&n)
+		l = append(l, n)
+		return err
+	})
 }
 
 // LastPlayback liefert die jüngste Wiedergabe eines Titels durch einen Benutzer, wenn sie nicht vor since endete; sonst nil.

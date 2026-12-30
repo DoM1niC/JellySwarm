@@ -1,5 +1,5 @@
 // Benutzer: Übersicht, Anlegen und alles, was zu einem Konto gehört.
-import { api, ask, avatar, badge, button, card, dialog, empty, fmt, h, icon, session, toast } from './core.js';
+import { api, ask, avatar, badge, button, card, dialog, empty, fmt, h, icon, listing, session, toast, values } from './core.js';
 import { folders, form, mbit } from './form.js';
 
 const providers = () => api.get('Auth/Providers');
@@ -11,14 +11,16 @@ const how = (u, l) => { // Woher das Konto kommt, sofern nicht von hier
 async function list(ctx) {
   const [users, auth] = await Promise.all([api.get('Users', null, ctx.signal), providers()]);
   users.sort((a, b) => a.Name.localeCompare(b.Name, 'de'));
-  const box = h('div', { class: 'people' }), find = h('input', { type: 'search', placeholder: 'Benutzer suchen', 'aria-label': 'Benutzer suchen', oninput: () => draw() });
-  const draw = () => {
-    const t = find.value.toLowerCase(), l = users.filter((u) => u.Name.toLowerCase().includes(t));
-    box.replaceChildren(...l.map((u) => h('a', { class: 'card', href: 'users/' + u.Id }, avatar(u), h('div', {}, h('strong', {}, u.Name), h('small', {}, u.LastActivityDate ? 'aktiv ' + fmt.ago(u.LastActivityDate) : 'noch nie da'),
-      h('div', { class: 'badges' }, u.Policy.IsAdministrator && badge('Administrator', 'blue'), u.Policy.IsDisabled && badge('gesperrt', 'bad'), how(u, auth) && badge(how(u, auth)))))));
-    if (!l.length) box.append(empty('Niemand gefunden'));
-  };
-  draw();
+  const from = (u) => how(u, auth) ?? 'Dieser Server', last = (u) => (u.LastActivityDate ? new Date(u.LastActivityDate).getTime() : 0), days = (n) => Date.now() - n * 864e5;
+  const l = listing(ctx, {
+    rows: users, search: 'Benutzer suchen', text: (u) => u.Name, cards: true, frame: (...x) => h('div', {}, ...x),
+    filters: [{ key: 'role', name: 'Rolle', options: [['', 'Alle Rollen'], ['admin', 'Administratoren'], ['user', 'Ohne Verwaltungsrecht'], ['disabled', 'Gesperrt']], test: (u, v) => (v === 'disabled' ? u.Policy.IsDisabled : u.Policy.IsAdministrator === (v === 'admin')) },
+      new Set(users.map(from)).size > 1 && { key: 'source', name: 'Herkunft', options: values(from, 'Jede Herkunft'), test: (u, v) => from(u) === v },
+      { key: 'active', name: 'Aktivität', options: [['', 'Aktiv oder nicht'], ['7', 'Aktiv in 7 Tagen'], ['30', 'Aktiv in 30 Tagen'], ['-90', 'Seit 90 Tagen nicht da'], ['never', 'Noch nie da']], test: (u, v) => (v === 'never' ? !last(u) : v < 0 ? last(u) > 0 && last(u) < days(-v) : last(u) >= days(v)) }],
+    sorts: [['name', 'Nach Name'], ['last', 'Zuletzt aktiv', (a, b) => last(b) - last(a)]],
+    draw: (l) => h('div', { class: 'people' }, l.map((u) => h('a', { class: 'card', href: 'users/' + u.Id }, avatar(u), h('div', {}, h('strong', {}, u.Name), h('small', {}, u.LastActivityDate ? 'aktiv ' + fmt.ago(u.LastActivityDate) : 'noch nie da'),
+      h('div', { class: 'badges' }, u.Policy.IsAdministrator && badge('Administrator', 'blue'), u.Policy.IsDisabled && badge('gesperrt', 'bad'), how(u, auth) && badge(how(u, auth))))))),
+  });
   ctx.title('Benutzer', { sub: fmt.count(users.length, 'Konto', 'Konten'), actions: button('Benutzer anlegen', async () => {
     let name, password, all;
     const id = await dialog({
@@ -35,7 +37,7 @@ async function list(ctx) {
     });
     if (id) ctx.go('users/' + id);
   }, { kind: 'primary', sym: 'plus' }) });
-  return h('div', {}, h('div', { class: 'filters' }, find), box);
+  return l.el;
 }
 
 const bool = (key, label, help, more) => ({ key, label, help, type: 'bool', ...more });

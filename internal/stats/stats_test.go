@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -240,7 +241,7 @@ func TestReport(t *testing.T) {
 	for _, y := range []struct {
 		what, sort, search string
 		n                  int
-	}{{"movies", "plays", "", 1}, {"series", "name", "ser", 1}, {"users", "seconds", "", 2}, {"music", "last", "", 0}, {"movies", "open", "%", 0}} {
+	}{{"movies", "plays", "", 1}, {"series", "name", "ser", 1}, {"users", "seconds", "", 2}, {"music", "last", "", 0}, {"movies", "open", "%", 0}, {"users", "plays", " GELÖSCHT", 2}, {"users", "plays", "film", 0}} {
 		f := f
 		f.Search = y.search
 		if l, err := s.Titles(t.Context(), f, y.what, y.sort); err != nil || len(l) != y.n {
@@ -257,6 +258,22 @@ func TestReport(t *testing.T) {
 		if err != nil || n != 6 || o.Unit == "day" {
 			t.Errorf("%d Tage: %d in %d Balken je %s, %v", days, n, len(o.Buckets), o.Unit, err)
 		}
+	}
+	add(ben, film, dto.BaseItemKindMovie, "Film", at(30, 10), 5, 0, false, "", "")
+	if _, err := s.Store.DB.Exec(t.Context(), `UPDATE "InstantPlaybacks" SET "RunTimeTicks" = 0, "Client" = 'TV' WHERE "Method" = ''`); err != nil {
+		t.Fatal(err)
+	}
+	for _, y := range []struct {
+		f store.PlaybackFilter
+		n int
+	}{{store.PlaybackFilter{}, 7}, {store.PlaybackFilter{Outcome: "finished"}, 2}, {store.PlaybackFilter{Outcome: "open"}, 4}, {store.PlaybackFilter{Outcome: "unknown"}, 1},
+		{store.PlaybackFilter{Method: "Transcode"}, 1}, {store.PlaybackFilter{Client: "Web"}, 6}, {store.PlaybackFilter{Client: "Web", Outcome: "open", User: anna}, 1}, {store.PlaybackFilter{Client: "web'"}, 0}} {
+		if n, err := s.Store.PlaybackCount(t.Context(), y.f); err != nil || n != y.n {
+			t.Errorf("%+v: %d %v", y.f, n, err)
+		}
+	}
+	if l, err := s.Store.PlaybackClients(t.Context()); err != nil || !slices.Equal(l, []string{"TV", "Web"}) {
+		t.Error(l, err)
 	}
 }
 

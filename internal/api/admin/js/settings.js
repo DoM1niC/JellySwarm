@@ -1,5 +1,5 @@
 // Alle Einstellungen des Servers, beschrieben als Felder. Was hier steht, wertet der Server auch aus.
-import { api, badge, button, card, empty, enter, ask, fmt, h, icon, table, toast, href } from './core.js';
+import { api, badge, button, card, empty, enter, ask, fmt, h, icon, listing, table, toast, href } from './core.js';
 import { config, countries, folders, form, languages, mbit, plugin, users } from './form.js';
 
 const bool = (key, label, help, more) => ({ key, label, help, type: 'bool', ...more });
@@ -256,7 +256,11 @@ async function ssoPage(ctx) {
       (f.OidConfigs ??= {})[n] = { Enabled: false, EnableAuthorization: true, EnableAllFolders: true, NewPath: true, CanonicalLinks: {} };
       await source.save(f);
       ctx.go('settings/sso/' + encodeURIComponent(n));
-    }, { sym: 'plus' }) }, l.length ? h('ul', { class: 'rows' }, l.map(([n, p]) => h('li', {}, h('div', {}, h('a', { href: 'settings/sso/' + encodeURIComponent(n) }, n), h('small', {}, p.OidEndpoint || 'noch keine Adresse')), badge(p.Enabled ? 'eingeschaltet' : 'aus', p.Enabled ? 'good' : ''), icon('right')))) : empty('Noch kein Anbieter')),
+    }, { sym: 'plus' }) }, listing(ctx, {
+      rows: l, search: 'Anbieter suchen', text: ([n, p]) => n + ' ' + (p.OidEndpoint ?? ''), none: 'Noch kein Anbieter', frame: (...x) => h('div', {}, ...x), cards: true, sorts: [['name', 'Nach Name', ([a], [b]) => a.localeCompare(b, 'de', { numeric: true })]],
+      filters: [{ key: 'state', name: 'Stand', options: [['', 'Ein- oder ausgeschaltet'], ['on', 'Eingeschaltet'], ['off', 'Aus']], test: ([, p], v) => !!p.Enabled === (v === 'on') }],
+      draw: (l) => h('ul', { class: 'rows' }, l.map(([n, p]) => h('li', {}, h('div', {}, h('a', { href: 'settings/sso/' + encodeURIComponent(n) }, n), h('small', {}, p.OidEndpoint || 'noch keine Adresse')), badge(p.Enabled ? 'eingeschaltet' : 'aus', p.Enabled ? 'good' : ''), icon('right')))),
+    }).el),
     Object.keys(c.SamlConfigs ?? {}).length > 0 && h('div', { class: 'note warn' }, icon('warn'), h('div', {}, 'Es sind SAML-Anbieter eingetragen. Sie bleiben gespeichert, anmelden kann man sich damit an diesem Server nicht.')),
     card('Knopf auf der Anmeldeseite', {}, h('p', {}, 'Der Verweis zur Anmeldung kommt in den ', h('a', { href: 'settings/branding#LoginDisclaimer' }, 'Hinweis auf der Anmeldeseite'), ', für jeden Anbieter einer:'), h('pre', { style: { 'margin-top': '.6rem' } }, l.map(([n]) => `<a class="raised emby-button" href="${href('sso/OID/start/' + encodeURIComponent(n)).pathname}">Anmelden mit ${n}</a>`).join('\n') || '<a class="raised emby-button" href="/sso/OID/start/NAME">Anmelden mit NAME</a>')));
   }

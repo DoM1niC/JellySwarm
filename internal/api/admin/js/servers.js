@@ -1,5 +1,5 @@
 // Verbundene Server: mit Schlüssel (JellySwarm untereinander) oder mit Benutzer und Passwort (Original-Jellyfin).
-import { api, ask, badge, button, card, copy, dialog, empty, fmt, h, icon, poll, toast } from './core.js';
+import { api, ask, badge, button, card, copy, dialog, empty, fmt, h, icon, listing, poll, toast } from './core.js';
 
 const field = (label, input, help) => h('label', { class: 'stack' }, h('span', {}, label), input, help && h('small', {}, help));
 const check = (label, input) => h('label', { class: 'check' }, input, label);
@@ -52,15 +52,23 @@ async function edit(s) {
 }
 
 export default async function (ctx) {
-  const list = h('div', { class: 'spaced' }), rows = h('div', {});
   let keys = await api.get('Instant/Keys', null, ctx.signal);
-  const drawKeys = async () => {
-    keys = await api.get('Instant/Keys', null, ctx.signal);
-    rows.replaceChildren(keys.Keys.length ? card('Offene Schlüssel', { cls: '' }, h('ul', { class: 'rows' }, keys.Keys.map((k) => h('li', {}, icon('key'), h('div', {}, `Vom ${fmt.date(k.DateCreated)}`, h('small', {}, `gültig bis ${fmt.date(k.DateExpires)} · ${k.Uses ? fmt.num(k.Uses) + '-mal eingelöst' : 'noch nicht eingelöst'}`)), button('Zurückziehen', async () => { await api.del('Instant/Keys/' + k.Id); await drawKeys(); }, { small: true }))))) : '');
-  };
-  const draw = async () => {
-    const l = await api.get('Instant/Servers', null, ctx.signal);
-    list.replaceChildren(...l.map((s) => card(s.Name, { sub: s.Url, actions: [button('Abgleichen', async () => { await api.post(`Instant/Servers/${s.Id}/Sync`); toast('Der Abgleich läuft.'); }, { sym: 'refresh', small: true }), button('Bearbeiten', async () => { if (await edit(s)) await draw(); }, { sym: 'edit', small: true }), !s.Access && button('Neu anmelden', async () => { if (await login(s)) await draw(); }, { small: true }), button('', async () => {
+  const open = listing(ctx, {
+    key: 'keys.', rows: keys.Keys, frame: (...x) => h('div', {}, ...x), none: h('p', { class: 'muted' }, 'Kein Schlüssel ist offen.'),
+    filters: [{ key: 'state', name: 'Stand', options: [['', 'Eingelöst oder nicht'], ['used', 'Schon eingelöst'], ['new', 'Noch nicht eingelöst']], test: (k, v) => (v === 'used') === k.Uses > 0 }], cards: true,
+    sorts: [['created', 'Neueste zuerst', (a, b) => new Date(b.DateCreated) - new Date(a.DateCreated)], ['expires', 'Läuft bald ab', (a, b) => new Date(a.DateExpires) - new Date(b.DateExpires)]],
+    draw: (l) => h('ul', { class: 'rows' }, l.map((k) => h('li', {}, icon('key'), h('div', {}, `Vom ${fmt.date(k.DateCreated)}`, h('small', {}, `gültig bis ${fmt.date(k.DateExpires)} · ${k.Uses ? fmt.num(k.Uses) + '-mal eingelöst' : 'noch nicht eingelöst'}`)), button('Zurückziehen', async () => { await api.del('Instant/Keys/' + k.Id); await drawKeys(); }, { small: true })))),
+  });
+  const rows = card('Offene Schlüssel', {}, open.el);
+  const drawKeys = async () => { keys = await api.get('Instant/Keys', null, ctx.signal); open.show(keys.Keys); rows.hidden = !keys.Keys.length; };
+  rows.hidden = !keys.Keys.length;
+  const state = (s) => (s.LastError ? 'error' : s.IsEnabled ? 'on' : 'off');
+  const list = listing(ctx, {
+    search: 'Server oder Bibliothek suchen', text: (s) => [s.Name, s.Url, s.UserName, ...s.Libraries.map((x) => x.Title || x.Name)].join(' '), cards: true, frame: (...x) => h('div', { class: 'spaced' }, ...x),
+    filters: [{ key: 'state', name: 'Stand', options: [['', 'Jeder Stand'], ['on', 'Verbunden'], ['error', 'Mit Fehler'], ['off', 'Ausgeschaltet']], test: (s, v) => state(s) === v }, { key: 'kind', name: 'Art', options: [['', 'Alle Server'], ['swarm', 'JellySwarm'], ['original', 'Original-Jellyfin']], test: (s, v) => !!s.IsInstant === (v === 'swarm') }],
+    sorts: [['name', 'Nach Name', (a, b) => a.Name.localeCompare(b.Name, 'de', { numeric: true })], ['sync', 'Zuletzt abgeglichen', (a, b) => new Date(b.DateLastSync ?? 0) - new Date(a.DateLastSync ?? 0)]],
+    none: card('', {}, empty('Noch kein Server verbunden', 'Die Bibliotheken eines verbundenen Servers erscheinen hier wie eigene. Die Dateien bleiben dort.')),
+    draw: (l) => l.map((s) => card(s.Name, { sub: s.Url, actions: [button('Abgleichen', async () => { await api.post(`Instant/Servers/${s.Id}/Sync`); toast('Der Abgleich läuft.'); }, { sym: 'refresh', small: true }), button('Bearbeiten', async () => { if (await edit(s)) await draw(); }, { sym: 'edit', small: true }), !s.Access && button('Neu anmelden', async () => { if (await login(s)) await draw(); }, { small: true }), button('', async () => {
       if (!await ask('Server trennen?', `Die Bibliotheken von „${s.Name}“ verschwinden hier. Was Benutzer gesehen und gemerkt haben, bleibt für eine spätere Verbindung erhalten.`, { ok: 'Trennen', danger: true })) return;
       await api.del('Instant/Servers/' + s.Id);
       await draw();
@@ -68,11 +76,10 @@ export default async function (ctx) {
     h('div', { class: 'badges' }, badge(s.LastError ? 'Fehler' : s.IsEnabled ? 'verbunden' : 'ausgeschaltet', s.LastError ? 'bad' : s.IsEnabled ? 'good' : 'warn', s.LastError ? 'warn' : 'check'), badge((s.IsInstant ? 'JellySwarm ' : 'Jellyfin ') + s.Version), badge(s.Access ? 'mit Schlüssel' : `als ${s.UserName}`), badge({ auto: 'Wiedergabe automatisch', direct: 'Wiedergabe direkt', proxy: 'Wiedergabe durch diesen Server' }[s.Mode] ?? s.Mode)),
     s.LastError && h('p', { class: 'bad-text', style: { 'margin-top': '.6rem' } }, s.LastError),
     h('p', { style: { 'margin-top': '.6rem' } }, s.Libraries.filter((x) => !x.IsHidden).map((x) => x.Title || x.Name).join(', ') || 'Keine Bibliothek sichtbar'),
-    h('small', {}, s.DateLastSync ? 'zuletzt abgeglichen ' + fmt.ago(s.DateLastSync) : 'noch nicht abgeglichen', s.Access && [' · sieht von hier ', s.Access.AllLibraries ? 'alle Bibliotheken' : fmt.count(s.Access.Libraries.length, 'Bibliothek', 'Bibliotheken'), ' (', h('a', { href: `users/${s.Access.UserId}/bibliotheken` }, 'ändern'), ')']))));
-    if (!l.length) list.append(card('', {}, empty('Noch kein Server verbunden', 'Die Bibliotheken eines verbundenen Servers erscheinen hier wie eigene. Die Dateien bleiben dort.')));
-  };
+    h('small', {}, s.DateLastSync ? 'zuletzt abgeglichen ' + fmt.ago(s.DateLastSync) : 'noch nicht abgeglichen', s.Access && [' · sieht von hier ', s.Access.AllLibraries ? 'alle Bibliotheken' : fmt.count(s.Access.Libraries.length, 'Bibliothek', 'Bibliotheken'), ' (', h('a', { href: `users/${s.Access.UserId}/bibliotheken` }, 'ändern'), ')']))),
+  });
+  const draw = async () => list.show(await api.get('Instant/Servers', null, ctx.signal));
   ctx.title('Verbundene Server', { actions: [button('Original-Jellyfin verbinden', async () => { if (await login()) { await draw(); } }), button('Schlüssel einlösen', async () => { await join(keys); await draw(); }), button('Schlüssel erstellen', async () => { await create(keys); await drawKeys(); }, { kind: 'primary', sym: 'key' })] });
-  await drawKeys();
   await poll(ctx.signal, 15000, async () => { if (!document.querySelector('dialog[open]')) await draw(); });
-  return h('div', { class: 'spaced' }, list, rows);
+  return h('div', { class: 'spaced' }, list.el, rows);
 }

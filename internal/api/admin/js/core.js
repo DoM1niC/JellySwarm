@@ -321,21 +321,172 @@ export const badge = (text, kind = '', sym) => h('span', { class: 'badge ' + kin
 
 export const empty = (title, text, action) => h('div', { class: 'empty' }, h('strong', {}, title), text && h('p', {}, text), action);
 
-// Tabelle: columns = [{ name, value(row) → Text oder Element, num, opt (schmal ausgeblendet), sort }]
+// Tabelle: columns = [{ name, value(row) → Text oder Element, num, opt (schmal ausgeblendet), sort, asc }]
+// sort ist der Schlüssel der geltenden Spalte, mit „-“ davor umgekehrt; asc heißt, die gewöhnliche Richtung steigt (Namen), sonst steht das Größte oben.
 // Auf schmalen Bildschirmen wird jede Zeile zu einem Eintrag mit beschrifteten Werten, mit plain bleibt es beim seitlichen Rollen.
-export function table(columns, rows, { sort, onsort, row: click, caption, plain } = {}) {
+export function table(columns, rows, { sort = '', onsort, row: click, caption, plain } = {}) {
+  const by = sort.replace('-', ''), back = sort.startsWith('-');
+  const head = (c) => {
+    const on = c.sort && c.sort === by, up = !!c.asc !== back;
+    return h('th', { scope: 'col', class: [c.num && 'num', c.opt && 'opt'].filter(Boolean).join(' '), 'aria-sort': on ? (up ? 'ascending' : 'descending') : null },
+      c.sort && onsort ? h('button', { class: 'sort', type: 'button', 'data-hold': 'sort-' + c.sort, onclick: () => onsort(on && !back ? '-' + c.sort : c.sort) }, c.name, on && icon(up ? 'up' : 'down')) : c.name);
+  };
   return h('div', { class: 'scroll' }, h('table', { class: plain ? null : 'entries' }, caption && h('caption', { class: 'offscreen' }, caption),
-    h('thead', {}, h('tr', {}, columns.map((c) => h('th', { scope: 'col', class: [c.num && 'num', c.opt && 'opt'].filter(Boolean).join(' '), 'aria-sort': c.sort && c.sort === sort ? 'descending' : null },
-      c.sort && onsort ? h('button', { class: 'sort', type: 'button', onclick: () => onsort(c.sort) }, c.name, c.sort === sort && icon('down')) : c.name)))),
+    h('thead', {}, h('tr', {}, columns.map(head))),
     h('tbody', {}, rows.map((r) => h('tr', { class: click ? 'click' : '', onclick: click && ((e) => { if (!e.target.closest('button,a,input')) click(r); }) },
       columns.map((c) => h('td', { 'data-label': c.name || null, class: [c.num && 'num', c.opt && 'opt'].filter(Boolean).join(' ') }, c.value(r))))))));
 }
 
-export function pager(start, limit, total, go) {
-  if (total <= limit) return total ? h('p', { class: 'pager' }, h('span', {}, fmt.count(total, 'Eintrag', 'Einträge'))) : null;
-  return h('nav', { class: 'pager', 'aria-label': 'Seiten' }, h('span', {}, `${fmt.num(start + 1)}–${fmt.num(Math.min(total, start + limit))} von ${fmt.num(total)}`),
-    h('button', { type: 'button', disabled: start <= 0, onclick: () => go(Math.max(0, start - limit)) }, 'Zurück'),
-    h('button', { type: 'button', disabled: start + limit >= total, onclick: () => go(start + limit) }, 'Weiter'));
+// Zeilen je Seite; die Wahl gilt für alle Listen in diesem Browser.
+const sizes = [25, 50, 100, 200];
+const perPage = () => { const n = Number(localStorage.getItem('instant_admin_rows')); return sizes.includes(n) ? n : 50; };
+
+// pager zeigt, wo man steht, und blättert mit go(seite). all ist die Zahl ohne Filter, size eine feste Seitengröße.
+export function pager(page, total, go, { all = total, size, unit = ['Eintrag', 'Einträge', 'Einträgen'] } = {}) {
+  if (!total) return null;
+  const n = size ?? perPage(), last = Math.ceil(total / n), start = (page - 1) * n;
+  const where = last > 1 ? `${fmt.num(start + 1)}–${fmt.num(Math.min(total, start + n))} von ${fmt.num(total)}${all > total ? `, insgesamt ${fmt.num(all)}` : ''}` : all > total ? `${fmt.num(total)} von ${fmt.count(all, unit[0], unit[2] ?? unit[1])}` : fmt.count(total, unit[0], unit[1]);
+  const near = [1, page - 1, page, page + 1, last].filter((p, i, l) => p >= 1 && p <= last && l.indexOf(p) === i).sort((a, b) => a - b);
+  const numbers = near.flatMap((p, i) => { const gap = p - (near[i - 1] ?? p); return gap === 2 ? [p - 1, p] : gap > 2 ? [null, p] : [p]; });
+  const step = (p, text, hold) => h('button', { type: 'button', 'data-hold': hold, disabled: p < 1 || p > last, onclick: () => go(p) }, text);
+  return h('nav', { class: 'pager', 'aria-label': 'Seiten' }, h('span', { role: 'status' }, where),
+    !size && total > sizes[0] && choose('Einträge je Seite', sizes.map((x) => [String(x), `${x} je Seite`]), String(n), (v) => { localStorage.setItem('instant_admin_rows', v); return go(Math.floor(start / Number(v)) + 1); }, { 'data-hold': 'rows' }),
+    last > 1 && h('div', {}, step(page - 1, 'Zurück', 'prev'), numbers.map((p) => (p ? h('button', { type: 'button', class: 'number', 'data-hold': 'page-' + p, 'aria-label': 'Seite ' + p, 'aria-current': p === page ? 'page' : null, onclick: () => go(p) }, fmt.num(p)) : h('span', { class: 'number' }, '…'))), step(page + 1, 'Weiter', 'next')));
+}
+
+// ---- Listen mit Filtern und Seiten ----
+
+export function choose(label, options, value, change, more) {
+  const e = h('select', { 'aria-label': label, onchange: () => change(e.value), ...more }, options.map(([v, t]) => h('option', { value: v }, t)));
+  e.value = value;
+  if (e.selectedIndex < 0) e.selectedIndex = 0;
+  return e;
+}
+
+export function segment(label, options, value, change) {
+  const box = h('div', { class: 'segment', role: 'group', 'aria-label': label }, options.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(v === value), onclick: () => { box.set(v); change(v); } }, t)));
+  box.set = (value) => options.forEach(([v], i) => box.children[i].setAttribute('aria-pressed', String(v === value)));
+  return box;
+}
+
+// swap tauscht den Inhalt aus. Wer mit der Tastatur auf „Weiter“ oder einem Spaltenkopf steht, steht danach wieder dort.
+export function swap(box, ...content) {
+  const at = box.contains(document.activeElement) ? document.activeElement : null, hold = at?.dataset.hold;
+  box.replaceChildren(...content.filter(Boolean));
+  if (!hold) return;
+  const e = [...box.querySelectorAll('[data-hold]')].find((x) => x.dataset.hold === hold && !x.disabled) ?? (at.closest('.pager') && box.querySelector('.pager button:not(:disabled)'));
+  e?.focus({ preventScroll: true });
+}
+
+// Verschiedene Werte einer Spalte als Auswahl.
+export const values = (get, none) => (rows) => [['', none], ...[...new Set(rows.map(get).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'de', { numeric: true })).map((v) => [String(v), String(v)])];
+
+// listing ist eine Liste mit Suche, Auswahl, Ordnung und Seiten. Alles davon steht in der Adresse, damit Neuladen und Zurück dieselbe Stelle zeigen.
+//   rows                 alle Einträge, gefiltert wird hier; oder load(abfrage) → { Items, TotalRecordCount } für eine Seite vom Server
+//   search, text(row)    Beschriftung der Suche und der durchsuchte Text
+//   filters              [{ key, name, options: [[wert, text]] oder (rows) => …, test(row, wert), value (Vorgabe), segment }]; der erste Wert heißt „alles“
+//   sorts                [[schlüssel, name, vergleich]], der erste gilt; mit cards steht die Wahl in der Zeile statt in den Spaltenköpfen
+//   draw(rows, order)    Inhalt; order = { sort, onsort } für table
+//   none                 was statt einer leeren Liste dasteht
+//   key                  Vorsatz in der Adresse, wenn eine Seite mehrere Listen hat
+//   lead, tail           weitere Bedienelemente vor und nach den Filtern; frame umgibt Inhalt und Seiten
+export function listing(ctx, { rows, load, search, text = String, filters = [], sorts = [], cards, draw, none = 'Nichts vorhanden', key = '', lead, tail, frame = (...x) => card('', {}, ...x) }) {
+  filters = filters.filter(Boolean);
+  const first = { search: '', ...Object.fromEntries(filters.map((f) => [f.key, f.value ?? ''])), sort: sorts[0]?.[0] ?? '', page: 1 }, s = { ...first };
+  const asked = new URL(location).searchParams;
+  for (const k in s) if (asked.has(key + k)) s[k] = asked.get(key + k);
+  s.page = Math.max(1, Math.floor(Number(s.page)) || 1);
+  if (!sorts.some(([k]) => k === s.sort.replace('-', ''))) s.sort = first.sort;
+
+  const options = (f) => (typeof f.options === 'function' ? f.options(rows ?? []) : f.options);
+  const active = () => ['search', ...filters.map((f) => f.key)].some((k) => s[k] !== first[k]);
+  const keep = () => {
+    if (ctx.signal.aborted) return; // die Adresse gehört schon einer anderen Seite
+    const u = new URL(location);
+    for (const k in s) if (s[k] === first[k]) u.searchParams.delete(key + k); else u.searchParams.set(key + k, s[k]);
+    if (u.href !== location.href) history.replaceState(null, '', u);
+  };
+  const set = (more) => { Object.assign(s, { page: 1 }, more); return run(); };
+  const go = async (page) => {
+    await set({ page });
+    if (el.getBoundingClientRect().top < 0) el.scrollIntoView();
+  };
+
+  const find = search && h('input', { type: 'search', placeholder: search, 'aria-label': search, value: s.search, oninput: debounce(() => set({ search: find.value.trim() }), load ? 250 : 120) });
+  const make = (f) => {
+    const l = options(f), open = typeof f.options === 'function' && !rows; // was es zur Wahl gibt, steht erst mit den Einträgen fest
+    if (!open && !l.some(([v]) => v === s[f.key])) s[f.key] = first[f.key];
+    f.known = open ? '' : JSON.stringify(l);
+    return (f.segment ? segment : choose)(f.name, l, s[f.key], (v) => set({ [f.key]: v }));
+  };
+  const controls = filters.map(make);
+  const order = cards && sorts.length > 1 && choose('Sortierung', sorts.map(([k, n]) => [k, n]), s.sort, (v) => set({ sort: v }));
+  const reset = () => {
+    for (const k of ['search', ...filters.map((f) => f.key)]) s[k] = first[k];
+    if (find) find.value = '';
+    filters.forEach((f, i) => { if (f.segment) controls[i].set(s[f.key]); else controls[i].value = s[f.key]; });
+    (find || controls[0])?.focus();
+    return set();
+  };
+  const clear = button('Filter zurücksetzen', reset, { kind: 'ghost', sym: 'close' });
+  // Auf dem Handy klappt dieser Knopf die Auswahlfelder auf.
+  const label = h('span', {}, 'Filter'), fold = h('button', { type: 'button', class: 'fold', 'aria-expanded': 'false', onclick: () => fold.setAttribute('aria-expanded', String(bar.classList.toggle('open'))) }, icon('list'), label);
+  const bar = h('div', { class: 'filters' }, lead, controls.filter((_, i) => filters[i].segment), find, filters.filter((f) => !f.segment).length + !!order > 1 && fold, controls.filter((_, i) => !filters[i].segment), order, clear, tail), box = h('div', { class: 'live-view' });
+  const el = h('div', { class: 'listing' }, bar, box);
+
+  const query = () => ({ ...Object.fromEntries(['search', ...filters.map((f) => f.key)].map((k) => [k, s[k]])), sortBy: s.sort.replace('-', ''), reverse: s.sort.startsWith('-') || null });
+  const pick = () => {
+    const words = s.search.toLowerCase().split(/\s+/).filter(Boolean), by = sorts.find(([k]) => k === s.sort.replace('-', ''))?.[2];
+    const l = rows.filter((r) => { const t = words.length ? text(r).toLowerCase() : ''; return words.every((w) => t.includes(w)) && filters.every((f) => s[f.key] === '' || f.test(r, s[f.key])); });
+    if (by) l.sort(by);
+    if (s.sort.startsWith('-')) l.reverse();
+    return l;
+  };
+  let turn = 0;
+  const run = async () => {
+    const mine = ++turn, n = perPage();
+    let items, total, note;
+    if (rows) {
+      const l = pick();
+      s.page = Math.min(s.page, Math.max(1, Math.ceil(l.length / n)));
+      total = l.length;
+      items = l.slice((s.page - 1) * n, s.page * n);
+    } else {
+      box.style.opacity = box.childElementCount ? '.55' : '';
+      try {
+        const r = await load({ ...query(), startIndex: (s.page - 1) * n, limit: n });
+        if (mine !== turn) return;
+        ({ Items: items, TotalRecordCount: total, note } = r);
+        const last = Math.max(1, Math.ceil(total / n));
+        if (s.page > last) { s.page = last; return run(); }
+      } catch (e) {
+        if (e.name !== 'AbortError' && mine === turn) { box.style.opacity = ''; swap(box, frame(empty('Das ließ sich nicht laden.', e.message, button('Noch einmal', run)))); }
+        return;
+      }
+      box.style.opacity = '';
+    }
+    keep();
+    clear.hidden = !active();
+    const chosen = filters.filter((f) => !f.segment && s[f.key] !== first[f.key]).length;
+    label.textContent = chosen ? `Filter (${chosen})` : 'Filter';
+    bar.hidden = !lead && !tail && !active() && !!rows && rows.length < 2;
+    if (total) swap(box, frame(note, draw(items, { sort: s.sort, onsort: (v) => set({ sort: v }) }), pager(s.page, total, go, { all: rows?.length })));
+    else if (active()) swap(box, frame(empty('Nichts gefunden', 'Mit diesen Filtern bleibt nichts übrig.', button('Filter zurücksetzen', reset))));
+    else swap(box, frame(typeof none === 'string' ? empty(none) : none));
+  };
+  // Neue Einträge zeigen, ohne Filter und Seite zu verlieren.
+  const show = (l) => {
+    rows = l;
+    filters.forEach((f, i) => {
+      if (typeof f.options !== 'function' || JSON.stringify(options(f)) === f.known) return;
+      const e = make(f);
+      controls[i].replaceWith(e);
+      controls[i] = e;
+    });
+    return run();
+  };
+  if (rows) run();
+  return { el, run: () => set(), again: run, show, query };
 }
 
 // Bild mit Ersatz, wenn es keins gibt.

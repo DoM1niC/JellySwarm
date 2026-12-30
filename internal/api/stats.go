@@ -28,6 +28,7 @@ func init() {
 		ContractRoute{"GET", "/Instant/Stats/Titles", "GetStatsTitles", admin},
 		ContractRoute{"GET", "/Instant/Stats/Titles/{itemId}", "GetStatsTitle", admin},
 		ContractRoute{"GET", "/Instant/Stats/History", "GetStatsHistory", admin},
+		ContractRoute{"GET", "/Instant/Stats/Clients", "GetStatsClients", admin},
 		ContractRoute{"DELETE", "/Instant/Stats/History", "ClearStatsHistory", admin},
 		ContractRoute{"DELETE", "/Instant/Stats/History/{id}", "DeleteStatsHistory", admin},
 		ContractRoute{"GET", "/Instant/Stats/Untouched", "GetStatsUntouched", admin},
@@ -160,6 +161,9 @@ func (s *Server) registerStats() {
 		if err != nil {
 			return err
 		}
+		if dto.V(c.Bool("reverse")) {
+			slices.Reverse(l)
+		}
 		start, n := page(c, 50)
 		total := len(l)
 		l = l[min(start, total):min(start+n, total)]
@@ -180,7 +184,8 @@ func (s *Server) registerStats() {
 	}))
 	s.on("GetStatsHistory", with(func(c *Ctx) error {
 		ctx, f := c.R.Context(), filter(c)
-		f.Item, f.Series, f.Newest = c.ID("itemId"), c.ID("seriesId"), true
+		f.Item, f.Series, f.Newest = c.ID("itemId"), c.ID("seriesId"), !dto.V(c.Bool("reverse"))
+		f.Outcome, f.Method, f.Client = c.Str("outcome"), c.Str("method"), c.Str("client")
 		total, err := s.Store.PlaybackCount(ctx, f)
 		if err != nil {
 			return err
@@ -203,6 +208,13 @@ func (s *Server) registerStats() {
 				p.Started, p.Ended, p.Seconds, p.StartTicks, p.PositionTicks, p.RunTimeTicks, p.Completed, p.Source})
 		}
 		return c.JSON(r)
+	}))
+	s.on("GetStatsClients", with(func(c *Ctx) error {
+		l, err := s.Store.PlaybackClients(c.R.Context())
+		if err != nil {
+			return err
+		}
+		return c.JSON(append(dto.List[string]{}, l...))
 	}))
 	s.on("DeleteStatsHistory", with(func(c *Ctx) error {
 		id := c.ID("id")
@@ -247,6 +259,9 @@ func (s *Server) registerStats() {
 			slices.SortStableFunc(l, func(a, b *store.Untouched) int { return cmp.Compare(b.Size, a.Size) })
 		case "created":
 			slices.SortStableFunc(l, func(a, b *store.Untouched) int { return a.Created.Compare(b.Created.Time) })
+		}
+		if dto.V(c.Bool("reverse")) {
+			slices.Reverse(l)
 		}
 		start, n := page(c, 50)
 		r := struct {

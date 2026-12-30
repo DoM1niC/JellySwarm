@@ -22,19 +22,23 @@ export async function folder(start = '', { files } = {}) {
     title: files ? 'Datei wählen' : 'Ordner wählen', wide: true,
     body: (close) => {
       const path = h('input', { type: 'text', value: start, 'aria-label': 'Pfad', autocomplete: 'off', spellcheck: 'false' });
-      const list = h('ul', { class: 'folders' });
+      const list = h('ul', { class: 'folders' }), find = h('input', { type: 'search', placeholder: 'In diesem Ordner suchen', 'aria-label': 'In diesem Ordner suchen', hidden: true, oninput: () => {
+        for (const e of list.querySelectorAll('[data-name]')) e.hidden = !e.dataset.name.includes(find.value.trim().toLowerCase());
+      } });
       const show = async (p) => {
         const l = p ? await api.get('Environment/DirectoryContents', { path: p, includeDirectories: true, includeFiles: !!files }) : await api.get('Environment/Drives');
         path.value = p;
+        find.value = '';
+        find.hidden = l.length <= 12;
         const up = p ? await api.get('Environment/ParentPath', { path: p }).catch(() => '') : null;
         list.replaceChildren(...[p && h('li', {}, h('button', { type: 'button', onclick: () => show(up || '').catch(failed) }, icon('up'), 'Eine Ebene höher')),
-          ...l.map((x) => h('li', {}, h('button', { type: 'button', onclick: () => (x.Type === 'File' ? close(x.Path) : show(x.Path).catch(failed)) }, icon(x.Type === 'File' ? 'list' : 'folder'), x.Name || x.Path)))].filter(Boolean));
+          ...l.map((x) => h('li', { 'data-name': (x.Name || x.Path).toLowerCase() }, h('button', { type: 'button', onclick: () => (x.Type === 'File' ? close(x.Path) : show(x.Path).catch(failed)) }, icon(x.Type === 'File' ? 'list' : 'folder'), x.Name || x.Path)))].filter(Boolean));
         if (!l.length) list.append(h('li', { class: 'muted' }, 'Keine Unterordner'));
       };
       path.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); show(path.value.trim()).catch(failed); } });
       show(start).catch(() => show('').catch(failed));
       close.path = () => path.value.trim();
-      return [path, list];
+      return [path, find, list];
     },
     actions: (close) => [button('Abbrechen', () => close()), !files && button('Diesen Ordner nehmen', () => {
       if (!close.path()) throw new Error('Bitte einen Ordner öffnen.');
@@ -81,7 +85,16 @@ function control(f, value, options, changed) {
       const has = new Set((value ?? []).map(String));
       const l = options.map(([v, t]) => ({ v, box: h('input', { type: 'checkbox', checked: has.has(String(v)) !== !!f.invert, onchange: changed }), t }));
       const rest = (value ?? []).filter((v) => !options.some(([o]) => String(o) === String(v))); // Unbekanntes bleibt stehen
-      return { el: h('div', { class: 'checks', id, role: 'group' }, l.map((x) => h('label', {}, x.box, x.t)), !l.length && h('span', { class: 'muted' }, 'Nichts zur Auswahl')), id, get: () => [...l.filter((x) => x.box.checked !== !!f.invert).map((x) => x.v), ...rest] };
+      const get = () => [...l.filter((x) => x.box.checked !== !!f.invert).map((x) => x.v), ...rest];
+      const rows = l.map((x) => h('label', {}, x.box, x.t)), box = h('div', { class: 'checks', id, role: 'group', 'aria-label': f.label }, rows, !l.length && h('span', { class: 'muted' }, 'Nichts zur Auswahl'));
+      if (l.length <= 15) return { el: box, id, get };
+      const total = h('small', { role: 'status' }), count = () => { total.textContent = `${fmt.num(l.filter((x) => x.box.checked).length)} von ${fmt.num(l.length)} gewählt`; };
+      const draw = () => l.forEach((x, i) => { rows[i].hidden = !x.t.toLowerCase().includes(find.value.trim().toLowerCase()) || (only.checked && !x.box.checked); });
+      const only = h('input', { type: 'checkbox', onchange: draw }), find = h('input', { type: 'search', placeholder: 'Suchen', 'aria-label': f.label + ' durchsuchen', oninput: draw });
+      box.classList.add('many');
+      box.addEventListener('change', count);
+      count();
+      return { el: h('div', {}, h('div', { class: 'filters' }, find, h('label', { class: 'check' }, only, 'Nur gewählte'), total), box), id, get };
     }
     case 'list': case 'numbers': {
       const t = h('textarea', { id, rows: Math.min(6, Math.max(2, (value ?? []).length)), value: (value ?? []).join('\n'), spellcheck: 'false', placeholder: f.placeholder, ...on });

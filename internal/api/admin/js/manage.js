@@ -1,55 +1,62 @@
 // Geräte, API-Schlüssel, Aufgaben, Protokolle, Sicherungen und System.
-import { api, ask, badge, button, card, copy, debounce, dialog, empty, enter, fmt, h, icon, pager, poll, save, table, toast } from './core.js';
+import { api, ask, badge, button, card, copy, debounce, dialog, empty, enter, fmt, h, icon, listing, pager, poll, save, swap, table, toast, values } from './core.js';
 import { disks } from './overview.js';
 
 // ---- Geräte ----
 
+const since = (n) => Date.now() - n * 864e5;
+const byDate = (k) => (a, b) => new Date(b[k]) - new Date(a[k]), byText = (get) => (a, b) => String(get(a) ?? '').localeCompare(String(get(b) ?? ''), 'de', { numeric: true });
+
 async function devices(ctx) {
-  const l = (await api.get('Devices', null, ctx.signal)).Items.sort((a, b) => new Date(b.DateLastActivity) - new Date(a.DateLastActivity));
-  const box = h('div', {}), find = h('input', { type: 'search', placeholder: 'Gerät, App oder Benutzer suchen', 'aria-label': 'Geräte suchen', oninput: debounce(() => { start = 0; draw(); }, 120) });
-  let start = 0;
-  const draw = () => {
-    const t = find.value.toLowerCase(), r = l.filter((d) => [d.CustomName, d.Name, d.AppName, d.LastUserName].join(' ').toLowerCase().includes(t));
-    box.replaceChildren(r.length ? card('', {}, table([
-      { name: 'Gerät', value: (d) => h('div', {}, h('b', {}, d.CustomName || d.Name), d.CustomName && d.CustomName !== d.Name && h('small', { style: { display: 'block' } }, d.Name)) }, { name: 'App', value: (d) => h('div', {}, d.AppName, h('small', { style: { display: 'block' } }, d.AppVersion)) },
-      { name: 'Benutzer', value: (d) => d.LastUserName ?? '–' }, { name: 'Zuletzt', num: true, value: (d) => h('span', { title: fmt.date(d.DateLastActivity) }, fmt.ago(d.DateLastActivity)) },
+  const all = (await api.get('Devices', null, ctx.signal)).Items, name = (d) => d.CustomName || d.Name;
+  const count = () => ctx.title('Geräte', { sub: fmt.count(all.length, 'angemeldetes Gerät', 'angemeldete Geräte') });
+  const l = listing(ctx, {
+    rows: all, search: 'Gerät, App oder Benutzer', text: (d) => [d.CustomName, d.Name, d.AppName, d.AppVersion, d.LastUserName].join(' '), none: empty('Kein Gerät angemeldet'),
+    filters: [{ key: 'app', name: 'App', options: values((d) => d.AppName, 'Alle Apps'), test: (d, v) => d.AppName === v }, { key: 'user', name: 'Benutzer', options: values((d) => d.LastUserName, 'Alle Benutzer'), test: (d, v) => d.LastUserName === v },
+      { key: 'active', name: 'Aktivität', options: [['', 'Aktiv oder nicht'], ['1', 'Aktiv in 24 Stunden'], ['7', 'Aktiv in 7 Tagen'], ['30', 'Aktiv in 30 Tagen'], ['-90', 'Seit 90 Tagen nicht da']], test: (d, v) => { const t = new Date(d.DateLastActivity).getTime() || 0; return v < 0 ? t < since(-v) : t >= since(v); } }],
+    sorts: [['last', '', byDate('DateLastActivity')], ['name', '', byText(name)], ['app', '', byText((d) => d.AppName)], ['user', '', byText((d) => d.LastUserName)]],
+    draw: (rows, order) => table([
+      { name: 'Gerät', sort: 'name', asc: true, value: (d) => h('div', {}, h('b', {}, name(d)), d.CustomName && d.CustomName !== d.Name && h('small', { style: { display: 'block' } }, d.Name)) }, { name: 'App', sort: 'app', asc: true, value: (d) => h('div', {}, d.AppName, h('small', { style: { display: 'block' } }, d.AppVersion)) },
+      { name: 'Benutzer', sort: 'user', asc: true, value: (d) => d.LastUserName ?? '–' }, { name: 'Zuletzt', num: true, sort: 'last', value: (d) => h('span', { title: fmt.date(d.DateLastActivity) }, fmt.ago(d.DateLastActivity)) },
       { name: '', num: true, value: (d) => h('span', { style: { display: 'inline-flex' } }, button('', async () => {
-        const n = await enter('Gerät benennen', 'Name', d.CustomName || d.Name);
-        if (n) { await api.post('Devices/Options', { CustomName: n }, { id: d.Id }); d.CustomName = n; draw(); }
+        const n = await enter('Gerät benennen', 'Name', name(d));
+        if (n) { await api.post('Devices/Options', { CustomName: n }, { id: d.Id }); d.CustomName = n; l.show(all); }
       }, { sym: 'edit', title: 'Benennen', kind: 'ghost', small: true }), button('', async () => {
-        if (!await ask('Gerät abmelden?', `„${d.CustomName || d.Name}“ muss sich danach neu anmelden.`, { ok: 'Abmelden', danger: true })) return;
+        if (!await ask('Gerät abmelden?', `„${name(d)}“ muss sich danach neu anmelden.`, { ok: 'Abmelden', danger: true })) return;
         await api.del('Devices', { id: d.Id });
-        l.splice(l.indexOf(d), 1);
-        draw();
+        all.splice(all.indexOf(d), 1);
+        l.show(all);
+        count();
       }, { sym: 'trash', title: 'Abmelden', kind: 'ghost', small: true })) },
-    ], r.slice(start, start + 50)), pager(start, 50, r.length, (n) => { start = n; draw(); scrollTo(0, 0); })) : card('', {}, empty('Nichts gefunden')));
-  };
-  draw();
-  ctx.title('Geräte', { sub: fmt.count(l.length, 'angemeldetes Gerät', 'angemeldete Geräte') });
-  return h('div', {}, h('div', { class: 'filters' }, find), box);
+    ], rows, order),
+  });
+  count();
+  return l.el;
 }
 
 // ---- API-Schlüssel ----
 
 async function keys(ctx) {
-  const box = h('div', {});
-  const draw = async () => {
-    const l = (await api.get('Auth/Keys', null, ctx.signal)).Items;
-    box.replaceChildren(l.length ? table([{ name: 'Verwendung', value: (k) => h('b', {}, k.AppName) }, { name: 'Schlüssel', value: (k) => h('span', { style: { display: 'inline-flex', 'align-items': 'center', gap: '.3rem' } }, h('code', {}, k.AccessToken.slice(0, 4) + '…' + k.AccessToken.slice(-4)), button('', () => copy(k.AccessToken), { sym: 'copy', title: 'Kopieren', kind: 'ghost', small: true })) },
-      { name: 'Erstellt', num: true, value: (k) => fmt.day(k.DateCreated) }, { name: '', num: true, value: (k) => button('', async () => {
+  const load = async () => (await api.get('Auth/Keys', null, ctx.signal)).Items;
+  const l = listing(ctx, {
+    rows: await load(), search: 'Verwendung suchen', text: (k) => k.AppName, sorts: [['created', '', byDate('DateCreated')], ['name', '', byText((k) => k.AppName)]],
+    filters: [{ key: 'age', name: 'Alter', options: [['', 'Jedes Alter'], ['30', 'Aus den letzten 30 Tagen'], ['365', 'Aus dem letzten Jahr'], ['-365', 'Älter als ein Jahr']], test: (k, v) => { const t = new Date(k.DateCreated).getTime(); return v < 0 ? t < since(-v) : t >= since(v); } }],
+    none: empty('Noch kein Schlüssel', 'Andere Programme brauchen einen, um den Server ohne Benutzer anzusprechen.'),
+    draw: (rows, order) => table([{ name: 'Verwendung', sort: 'name', asc: true, value: (k) => h('b', {}, k.AppName) }, { name: 'Schlüssel', value: (k) => h('span', { style: { display: 'inline-flex', 'align-items': 'center', gap: '.3rem' } }, h('code', {}, k.AccessToken.slice(0, 4) + '…' + k.AccessToken.slice(-4)), button('', () => copy(k.AccessToken), { sym: 'copy', title: 'Kopieren', kind: 'ghost', small: true })) },
+      { name: 'Erstellt', num: true, sort: 'created', value: (k) => fmt.day(k.DateCreated) }, { name: '', num: true, value: (k) => button('', async () => {
         if (!await ask('Schlüssel löschen?', `Was „${k.AppName}“ damit tut, funktioniert danach nicht mehr.`, { ok: 'Löschen', danger: true })) return;
         await api.del('Auth/Keys/' + k.AccessToken);
         await draw();
-      }, { sym: 'trash', title: 'Löschen', kind: 'ghost', small: true }) }], l) : empty('Noch kein Schlüssel', 'Andere Programme brauchen einen, um den Server ohne Benutzer anzusprechen.'));
-  };
+      }, { sym: 'trash', title: 'Löschen', kind: 'ghost', small: true }) }], rows, order),
+  });
+  const draw = async () => l.show(await load());
   ctx.title('API-Schlüssel', { actions: button('Schlüssel erstellen', async () => {
     const n = await enter('Schlüssel erstellen', 'Wofür?', '', { ok: 'Erstellen', help: 'Name des Programms, das ihn benutzt. Der Schlüssel hat alle Rechte.' });
     if (!n) return;
     await api.post('Auth/Keys', undefined, { app: n });
     await draw();
   }, { kind: 'primary', sym: 'plus' }) });
-  await draw();
-  return card('', {}, box);
+  return l.el;
 }
 
 // ---- Aufgaben ----
@@ -80,25 +87,33 @@ async function triggers(t) {
 }
 
 async function tasks(ctx) {
-  const box = h('div', { class: 'spaced' });
+  const names = { Library: 'Bibliothek', Application: 'Anwendung', Maintenance: 'Wartung' }, group = (t) => names[t.Category] ?? t.Category; // manche nennt der Server englisch
+  const failed = (t) => t.LastExecutionResult?.Status === 'Failed', busy = (t) => t.State !== 'Idle';
+  const row = (t) => {
+    const r = t.LastExecutionResult;
+    return h('li', {}, h('div', {}, h('b', { style: { 'font-weight': 500 } }, t.Name), ' ', !busy(t) && failed(t) && badge('fehlgeschlagen', 'bad', 'warn'), !busy(t) && r?.Status === 'Cancelled' && badge('abgebrochen'),
+      busy(t) ? h('div', { class: 'progress', style: { 'margin-top': '.35rem' } }, h('div', { class: 'meter' }, h('i', { style: { width: (t.CurrentProgressPercentage ?? 0) + '%' } })), h('small', {}, t.State === 'Cancelling' ? 'wird abgebrochen' : fmt.pct(Math.round(t.CurrentProgressPercentage ?? 0)))) :
+        h('small', {}, [r ? `zuletzt ${fmt.ago(r.EndTimeUtc)}, dauerte ${fmt.dur((new Date(r.EndTimeUtc) - new Date(r.StartTimeUtc)) / 1000)}` : 'noch nie gelaufen', t.Triggers.map(when).join(', ') || 'nur von Hand'].join(' · ')),
+      !busy(t) && r?.ErrorMessage && h('small', { class: 'bad-text' }, r.ErrorMessage)),
+    busy(t) ? button('Abbrechen', async () => { await api.del('ScheduledTasks/Running/' + t.Id); await draw(); }, { small: true, sym: 'stop' }) : button('Starten', async () => { await api.post('ScheduledTasks/Running/' + t.Id); await draw(); }, { small: true, sym: 'play' }),
+    button('', async () => { if (await triggers(t)) { toast('Der Zeitplan ist gespeichert.'); await draw(); } }, { sym: 'clock', title: 'Zeitplan', kind: 'ghost', small: true }));
+  };
+  const l = listing(ctx, {
+    search: 'Aufgabe suchen', text: (t) => t.Name + ' ' + (t.Description ?? ''), cards: true, frame: (...x) => h('div', { class: 'spaced' }, ...x),
+    filters: [{ key: 'group', name: 'Bereich', options: values(group, 'Alle Bereiche'), test: (t, v) => group(t) === v },
+      { key: 'state', name: 'Stand', options: [['', 'Jeder Stand'], ['busy', 'Läuft gerade'], ['failed', 'Fehlgeschlagen'], ['never', 'Noch nie gelaufen'], ['manual', 'Nur von Hand']], test: (t, v) => ({ busy, failed, never: (t) => !t.LastExecutionResult, manual: (t) => !t.Triggers.length }[v]?.(t)) }],
+    sorts: [['group', 'Nach Bereich', byText(group)], ['last', 'Zuletzt gelaufen', (a, b) => new Date(b.LastExecutionResult?.EndTimeUtc ?? 0) - new Date(a.LastExecutionResult?.EndTimeUtc ?? 0)], ['name', 'Nach Name', byText((t) => t.Name)]],
+    draw: (rows, { sort }) => (sort === 'group' ? [...Map.groupBy(rows, group)] : [['', rows]]).map(([name, l]) => card(name, {}, h('ul', { class: 'rows' }, l.map(row)))),
+  });
   let before = '';
   const draw = async () => {
-    const l = await api.get('ScheduledTasks', { isHidden: false }, ctx.signal), key = JSON.stringify(l);
+    const r = await api.get('ScheduledTasks', { isHidden: false }, ctx.signal), key = JSON.stringify(r);
     if (key === before) return;
     before = key;
-    const groups = Map.groupBy(l, (t) => ({ Library: 'Bibliothek', Application: 'Anwendung', Maintenance: 'Wartung' }[t.Category] ?? t.Category)) // manche nennt der Server englisch;
-    box.replaceChildren(...[...groups].map(([name, list]) => card(name, {}, h('ul', { class: 'rows' }, list.map((t) => {
-      const r = t.LastExecutionResult, busy = t.State !== 'Idle';
-      return h('li', {}, h('div', {}, h('b', { style: { 'font-weight': 500 } }, t.Name), ' ', !busy && r?.Status === 'Failed' && badge('fehlgeschlagen', 'bad', 'warn'), !busy && r?.Status === 'Cancelled' && badge('abgebrochen'),
-        busy ? h('div', { class: 'progress', style: { 'margin-top': '.35rem' } }, h('div', { class: 'meter' }, h('i', { style: { width: (t.CurrentProgressPercentage ?? 0) + '%' } })), h('small', {}, t.State === 'Cancelling' ? 'wird abgebrochen' : fmt.pct(Math.round(t.CurrentProgressPercentage ?? 0)))) :
-          h('small', {}, [r ? `zuletzt ${fmt.ago(r.EndTimeUtc)}, dauerte ${fmt.dur((new Date(r.EndTimeUtc) - new Date(r.StartTimeUtc)) / 1000)}` : 'noch nie gelaufen', t.Triggers.map(when).join(', ') || 'nur von Hand'].join(' · ')),
-        !busy && r?.ErrorMessage && h('small', { class: 'bad-text' }, r.ErrorMessage)),
-      busy ? button('Abbrechen', async () => { await api.del('ScheduledTasks/Running/' + t.Id); await draw(); }, { small: true, sym: 'stop' }) : button('Starten', async () => { await api.post('ScheduledTasks/Running/' + t.Id); await draw(); }, { small: true, sym: 'play' }),
-      button('', async () => { if (await triggers(t)) { toast('Der Zeitplan ist gespeichert.'); await draw(); } }, { sym: 'clock', title: 'Zeitplan', kind: 'ghost', small: true }));
-    })))));
+    l.show(r);
   };
   await poll(ctx.signal, 3000, draw);
-  return box;
+  return l.el;
 }
 
 // ---- Protokolle ----
@@ -107,52 +122,65 @@ async function logs(ctx) {
   const tab = ctx.rest[0] ?? '';
   const nav = h('nav', { class: 'tabs', 'aria-label': 'Protokolle' }, [['', 'Dateien'], ['activity', 'Aktivität']].map(([p, n]) => h('a', { href: 'logs' + (p && '/' + p), 'aria-current': p === tab ? 'page' : null }, n)));
   if (tab === 'activity') {
-    const box = h('div', {}), who = h('select', { 'aria-label': 'Art', onchange: () => draw(0) }, [['', 'Alles'], ['true', 'Mit Benutzer'], ['false', 'Nur Server']].map(([v, t]) => h('option', { value: v }, t)));
-    const find = h('input', { type: 'search', placeholder: 'Suchen', 'aria-label': 'Suchen', oninput: debounce(() => draw(0)) });
-    const draw = async (start) => {
-      const r = await api.get('System/ActivityLog/Entries', { startIndex: start, limit: 50, hasUserId: who.value, name: find.value }, ctx.signal);
-      box.replaceChildren(r.Items.length ? table([{ name: 'Wann', value: (x) => h('span', { style: { 'white-space': 'nowrap' } }, fmt.date(x.Date)) }, { name: 'Was', value: (x) => h('div', {}, x.Name, (x.ShortOverview || x.Overview) && h('small', { style: { display: 'block' } }, x.ShortOverview || x.Overview)) },
-        { name: '', value: (x) => x.Severity !== 'Information' && badge({ Error: 'Fehler', Critical: 'Fehler', Warning: 'Hinweis' }[x.Severity] ?? x.Severity, x.Severity === 'Warning' ? 'warn' : 'bad', 'warn') }], r.Items) : empty('Nichts gefunden'), pager(start, 50, r.TotalRecordCount, (n) => { draw(n); scrollTo(0, 0); }) ?? '');
-    };
-    await draw(0);
-    return h('div', {}, nav, h('div', { class: 'filters' }, who, find), card('', {}, box));
+    const spans = [['', 'Ganze Zeit'], ['1', 'Letzte 24 Stunden'], ['7', 'Letzte 7 Tage'], ['30', 'Letzte 30 Tage']];
+    const l = listing(ctx, {
+      search: 'Suchen', none: 'Noch nichts passiert', sorts: [['date']],
+      filters: [{ key: 'severity', name: 'Stufe', options: [['', 'Alle Stufen'], ['Information', 'Meldungen'], ['Warning', 'Hinweise'], ['Error', 'Fehler']] },
+        { key: 'type', name: 'Ereignis', options: [['', 'Alle Ereignisse'], ['Authentication', 'Anmeldungen'], ['AuthenticationFailed', 'Abgewiesene Anmeldungen'], ['Playback', 'Wiedergaben'], ['Session', 'Verbindungen'], ['User', 'Benutzerkonten'], ['TaskFailed', 'Aufgaben'], ['Subtitle', 'Untertitel']] },
+        { key: 'who', name: 'Auslöser', options: [['', 'Benutzer und Server'], ['true', 'Mit Benutzer'], ['false', 'Nur Server']] }, { key: 'days', name: 'Zeitraum', options: spans }],
+      load: (q) => api.get('System/ActivityLog/Entries', { startIndex: q.startIndex, limit: q.limit, name: q.search, severity: q.severity, type: q.type, hasUserId: q.who, minDate: q.days && new Date(since(Number(q.days))).toISOString(), sortBy: 'DateCreated', sortOrder: q.reverse ? 'Ascending' : 'Descending' }, ctx.signal),
+      draw: (rows, order) => table([{ name: 'Wann', sort: 'date', value: (x) => h('span', { style: { 'white-space': 'nowrap' } }, fmt.date(x.Date)) }, { name: 'Was', value: (x) => h('div', {}, x.Name, (x.ShortOverview || x.Overview) && h('small', { style: { display: 'block' } }, x.ShortOverview || x.Overview)) },
+        { name: '', value: (x) => x.Severity !== 'Information' && badge({ Error: 'Fehler', Critical: 'Fehler', Warning: 'Hinweis' }[x.Severity] ?? x.Severity, x.Severity === 'Warning' ? 'warn' : 'bad', 'warn') }], rows, order),
+    });
+    await l.again();
+    return h('div', {}, nav, l.el);
   }
   const name = tab && ctx.rest.join('/');
   if (name) {
     ctx.title(name, { back: ['logs', 'Protokolle'], actions: button('Herunterladen', async () => save(name, await api.text('System/Logs/Log', { name })), { sym: 'download' }) });
-    const pre = h('pre', { tabindex: 0 }), find = h('input', { type: 'search', placeholder: 'Zeilen mit …', 'aria-label': 'Zeilen filtern', oninput: debounce(() => draw()) }), only = h('select', { 'aria-label': 'Stufe', onchange: () => draw() }, [['', 'Alle Stufen'], ['w', 'Hinweise und Fehler'], ['e', 'Nur Fehler']].map(([v, t]) => h('option', { value: v }, t)));
+    const pre = h('pre', { tabindex: 0 }), find = h('input', { type: 'search', placeholder: 'Zeilen mit …', 'aria-label': 'Zeilen filtern', oninput: debounce(() => { page = 0; draw(true); }) }), only = h('select', { 'aria-label': 'Stufe', onchange: () => { page = 0; draw(true); } }, [['', 'Alle Stufen'], ['w', 'Hinweise und Fehler'], ['e', 'Nur Fehler']].map(([v, t]) => h('option', { value: v }, t)));
     const follow = h('input', { type: 'checkbox', checked: /^(log_|jellyfin|instant)/i.test(name) });
     const level = (l) => (/\[(ERR|FTL)\]|level=ERROR|"level":"ERROR"|\bERROR\b/.test(l) ? 'e' : /\[WRN\]|level=WARN|\bWARN\b/.test(l) ? 'w' : '');
-    let lines = [], size = 0;
-    const draw = () => {
+    const pages = h('div', {});
+    let lines = [], size = 0, page = 0; // Seite 0: immer die letzte, dort steht das Neueste
+    const draw = (jump) => { // jump: an den Anfang der Seite, auf der letzten ans Ende
       const t = find.value.toLowerCase(), end = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
-      const l = lines.filter((x) => (!t || x.toLowerCase().includes(t)) && (!only.value || (only.value === 'e' ? level(x) === 'e' : level(x)))).slice(-3000);
+      const all = lines.filter((x) => (!t || x.toLowerCase().includes(t)) && (!only.value || (only.value === 'e' ? level(x) === 'e' : level(x)))), last = Math.max(1, Math.ceil(all.length / 1000)), at = Math.min(page || last, last);
+      const l = all.slice((at - 1) * 1000, at * 1000);
       pre.replaceChildren(...l.map((x) => { const k = level(x); return k ? h('span', { class: k }, x + '\n') : x + '\n'; }));
       if (!l.length) pre.append('Keine Zeilen.');
-      if (end || !size) requestAnimationFrame(() => { pre.scrollTop = pre.scrollHeight; });
+      swap(pages, pager(at, all.length, (p) => { page = p === last ? 0 : p; draw(true); }, { all: lines.length, size: 1000, unit: ['Zeile', 'Zeilen'] }));
+      if (jump || (end && !page)) requestAnimationFrame(() => { pre.scrollTop = page ? 0 : pre.scrollHeight; });
     };
-    const load = async () => { const t = await api.text('System/Logs/Log', { name }, ctx.signal); if (t.length !== size) { lines = t.split(/\r?\n/).filter(Boolean); draw(); size = t.length; } };
+    const load = async () => { const t = await api.text('System/Logs/Log', { name }, ctx.signal); if (t.length !== size) { lines = t.split(/\r?\n/).filter(Boolean); draw(!size); size = t.length; } };
     await load();
     poll(ctx.signal, 10000, async () => { if (follow.checked) await load(); });
-    return h('div', {}, h('div', { class: 'filters' }, find, only, h('label', { class: 'check' }, follow, 'Mitlesen')), pre);
+    return h('div', {}, h('div', { class: 'filters' }, find, only, h('label', { class: 'check' }, follow, 'Mitlesen')), pre, pages);
   }
-  const l = (await api.get('System/Logs', null, ctx.signal)).sort((a, b) => new Date(b.DateModified) - new Date(a.DateModified));
-  return h('div', {}, nav, card('', {}, l.length ? table([{ name: 'Datei', value: (f) => h('a', { href: 'logs/' + encodeURIComponent(f.Name) }, f.Name) }, { name: 'Geändert', num: true, value: (f) => fmt.date(f.DateModified) }, { name: 'Größe', num: true, value: (f) => fmt.bytes(f.Size) }], l) : empty('Noch keine Protokolle')));
+  const kind = (f) => (/^FFmpeg\./i.test(f.Name) ? 'ffmpeg' : 'server');
+  const l = listing(ctx, {
+    rows: await api.get('System/Logs', null, ctx.signal), search: 'Datei suchen', text: (f) => f.Name, none: 'Noch keine Protokolle',
+    filters: [{ key: 'kind', name: 'Art', options: [['', 'Alle Dateien'], ['server', 'Server'], ['ffmpeg', 'Umwandlungen (ffmpeg)']], test: (f, v) => kind(f) === v }, { key: 'days', name: 'Zeitraum', options: [['', 'Ganze Zeit'], ['1', 'Letzte 24 Stunden'], ['7', 'Letzte 7 Tage']], test: (f, v) => new Date(f.DateModified) >= since(v) }],
+    sorts: [['date', '', byDate('DateModified')], ['name', '', byText((f) => f.Name)], ['size', '', (a, b) => b.Size - a.Size]],
+    draw: (rows, order) => table([{ name: 'Datei', sort: 'name', asc: true, value: (f) => h('a', { href: 'logs/' + encodeURIComponent(f.Name) }, f.Name) }, { name: 'Geändert', num: true, sort: 'date', value: (f) => fmt.date(f.DateModified) }, { name: 'Größe', num: true, sort: 'size', value: (f) => fmt.bytes(f.Size) }], rows, order),
+  });
+  return h('div', {}, nav, l.el);
 }
 
 // ---- Sicherungen ----
 
 async function backups(ctx) {
-  const box = h('div', {});
-  const draw = async () => {
-    const l = (await api.get('Backup', null, ctx.signal)).sort((a, b) => new Date(b.DateCreated) - new Date(a.DateCreated));
-    const file = (b) => b.Path.split(/[\\/]/).pop(), parts = (o) => [['Database', 'Datenbank'], ['Metadata', 'Metadaten'], ['Subtitles', 'Untertitel'], ['Trickplay', 'Trickplay']].filter(([k]) => o?.[k]).map(([, n]) => n).join(', ');
-    box.replaceChildren(l.length ? table([{ name: 'Erstellt', value: (b) => h('div', {}, h('b', {}, fmt.date(b.DateCreated)), h('small', { style: { display: 'block' } }, file(b))) }, { name: 'Enthält', value: (b) => parts(b.Options) }, { name: 'Version', opt: true, value: (b) => b.ServerVersion }, { name: '', num: true, value: (b) => button('Wiederherstellen', async () => {
+  const load = () => api.get('Backup', null, ctx.signal), kinds = [['Database', 'Datenbank'], ['Metadata', 'Metadaten'], ['Subtitles', 'Untertitel'], ['Trickplay', 'Trickplay']];
+  const file = (b) => b.Path.split(/[\\/]/).pop(), parts = (o) => kinds.filter(([k]) => o?.[k]).map(([, n]) => n).join(', ');
+  const l = listing(ctx, {
+    rows: await load(), search: 'Datei oder Version suchen', text: (b) => file(b) + ' ' + b.ServerVersion + ' ' + fmt.date(b.DateCreated), none: empty('Noch keine Sicherung', 'Eine Sicherung enthält Datenbank und Einstellungen, auf Wunsch auch Metadaten.'),
+    filters: [{ key: 'part', name: 'Inhalt', options: [['', 'Jeder Inhalt'], ...kinds.slice(1).map(([k, n]) => [k, 'Mit ' + n])], test: (b, v) => !!b.Options?.[v] }], sorts: [['created', '', byDate('DateCreated')], ['version', '', byText((b) => b.ServerVersion)]],
+    draw: (rows, order) => table([{ name: 'Erstellt', sort: 'created', value: (b) => h('div', {}, h('b', {}, fmt.date(b.DateCreated)), h('small', { style: { display: 'block' } }, file(b))) }, { name: 'Enthält', value: (b) => parts(b.Options) }, { name: 'Version', opt: true, sort: 'version', asc: true, value: (b) => b.ServerVersion }, { name: '', num: true, value: (b) => button('Wiederherstellen', async () => {
       if (!await ask('Sicherung wiederherstellen?', `Der Server startet neu und nimmt den Stand vom ${fmt.date(b.DateCreated)} an. Alles, was seitdem dazukam (gesehene Titel, Benutzer, Einstellungen), geht verloren.`, { ok: 'Wiederherstellen', danger: true, type: 'wiederherstellen' })) return;
       await api.post('Backup/Restore', { ArchiveFileName: file(b) });
       await back();
-    }, { small: true }) }], l) : empty('Noch keine Sicherung', 'Eine Sicherung enthält Datenbank und Einstellungen, auf Wunsch auch Metadaten.'));
-  };
+    }, { small: true }) }], rows, order),
+  });
   ctx.title('Sicherungen', { actions: button('Sicherung erstellen', async () => {
     const c = [['Metadata', 'Metadaten und Bilder', 'Können groß sein.'], ['Subtitles', 'Untertitel'], ['Trickplay', 'Trickplay-Bilder', 'Können sehr groß sein.']].map(([k, n, s]) => ({ k, i: h('input', { type: 'checkbox' }), n, s }));
     const go = await dialog({ title: 'Sicherung erstellen', body: () => [h('p', {}, 'Datenbank und Einstellungen sind immer dabei. Außerdem:'), c.map((x) => h('label', { class: 'check' }, x.i, h('span', {}, x.n, x.s && h('small', { style: { display: 'block' } }, x.s))))], actions: (close) => [button('Abbrechen', () => close()), button('Erstellen', () => close(true), { kind: 'primary' })] });
@@ -160,10 +188,9 @@ async function backups(ctx) {
     toast('Die Sicherung läuft, das kann einige Minuten dauern.');
     await api.post('Backup/Create', { Database: true, ...Object.fromEntries(c.map((x) => [x.k, x.i.checked])) });
     toast('Die Sicherung ist fertig.');
-    await draw();
+    l.show(await load());
   }, { kind: 'primary', sym: 'archive' }) });
-  await draw();
-  return card('', {}, box);
+  return l.el;
 }
 
 // ---- System ----

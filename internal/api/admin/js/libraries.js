@@ -1,5 +1,5 @@
 // Bibliotheken: Ordner, Metadaten und Bilder je Bibliothek.
-import { api, ask, badge, button, card, dialog, empty, enter, fmt, h, icon, poll, poster, toast } from './core.js';
+import { api, ask, badge, button, card, dialog, empty, enter, fmt, h, icon, listing, poll, poster, toast } from './core.js';
 import { countries, folder, form, languages } from './form.js';
 
 const types = { movies: ['Filme', 'film'], tvshows: ['Serien', 'tv'], music: ['Musik', 'music'], musicvideos: ['Musikvideos', 'music'], homevideos: ['Eigene Videos und Fotos', 'film'], books: ['Bücher und Hörbücher', 'list'], boxsets: ['Sammlungen', 'archive'], mixed: ['Filme und Serien gemischt', 'folder'] };
@@ -48,21 +48,29 @@ async function create(ctx) {
 
 async function list(ctx) {
   ctx.title('Bibliotheken', { actions: [button('Alle einlesen', async () => { await api.post('Library/Refresh'); toast('Alle Bibliotheken werden eingelesen.'); }, { sym: 'refresh' }), button('Bibliothek anlegen', () => create(ctx), { kind: 'primary', sym: 'plus' })] });
-  const box = h('div', { class: 'people', style: { 'grid-template-columns': 'repeat(auto-fill, minmax(320px, 1fr))' } });
+  const byName = (a, b) => a.Name.localeCompare(b.Name, 'de', { numeric: true });
+  const kind = (x) => types[x.CollectionType ?? 'mixed'] ?? types.mixed, busy = (x) => x.RefreshProgress !== undefined && x.RefreshProgress !== null, off = (x) => x.LibraryOptions?.Enabled === false;
+  const l = listing(ctx, {
+    search: 'Name oder Ordner suchen', text: (x) => [x.Name, ...x.Locations].join(' '), cards: true, frame: (...x) => h('div', {}, ...x),
+    filters: [{ key: 'type', name: 'Art', options: (rows) => [['', 'Alle Arten'], ...Object.values(types).filter((t) => rows.some((x) => kind(x) === t)).map(([n]) => [n, n])], test: (x, v) => kind(x)[0] === v },
+      { key: 'state', name: 'Stand', options: [['', 'Jeder Stand'], ['busy', 'Wird eingelesen'], ['off', 'Ausgeschaltet'], ['remote', 'Ohne eigene Ordner']], test: (x, v) => (v === 'busy' ? busy(x) : v === 'off' ? off(x) : !x.Locations.length) }],
+    sorts: [['name', 'Nach Name', byName], ['type', 'Nach Art', (a, b) => kind(a)[0].localeCompare(kind(b)[0], 'de') || byName(a, b)]],
+    none: empty('Noch keine Bibliothek', 'Eine Bibliothek fasst Ordner mit Filmen, Serien oder Musik zusammen.'),
+    draw: (l) => h('div', { class: 'people wide' }, l.map((x) => {
+      const [t, sym] = kind(x);
+      return h('section', { class: 'card spaced' }, h('div', { class: 'title' }, poster(x.PrimaryImageItemId || x.ItemId, sym, 'poster wide'), h('div', {}, h('a', { href: 'libraries/' + x.ItemId }, h('strong', {}, x.Name)), h('small', {}, t), off(x) && badge('ausgeschaltet', 'warn'))),
+        busy(x) ? h('div', {}, h('div', { class: 'meter' }, h('i', { style: { width: x.RefreshProgress + '%' } })), h('small', {}, `wird eingelesen, ${fmt.pct(Math.round(x.RefreshProgress))}`)) : h('small', { style: { display: 'block', 'overflow-wrap': 'anywhere' } }, x.Locations.length ? x.Locations.join(', ') : 'von einem verbundenen Server oder ohne Ordner'),
+        h('div', { class: 'actions' }, x.Locations.length > 0 && button('Einlesen', () => scan(x), { sym: 'refresh', small: true }), h('a', { class: 'button', href: 'libraries/' + x.ItemId, style: { 'min-height': '32px', 'font-size': '.9rem' } }, 'Einstellungen')));
+    })),
+  });
   let before = '';
   await poll(ctx.signal, 5000, async () => {
-    const l = await all(), key = JSON.stringify(l.map((x) => [x.Name, x.Locations, x.RefreshProgress, x.RefreshStatus]));
+    const rows = await all(), key = JSON.stringify(rows.map((x) => [x.Name, x.Locations, x.RefreshProgress, x.RefreshStatus]));
     if (key === before) return;
     before = key;
-    box.replaceChildren(...l.map((x) => {
-      const [t, sym] = types[x.CollectionType ?? 'mixed'] ?? types.mixed, busy = x.RefreshProgress !== undefined && x.RefreshProgress !== null;
-      return h('section', { class: 'card spaced' }, h('div', { class: 'title' }, poster(x.PrimaryImageItemId || x.ItemId, sym, 'poster wide'), h('div', {}, h('a', { href: 'libraries/' + x.ItemId }, h('strong', {}, x.Name)), h('small', {}, t), x.LibraryOptions?.Enabled === false && badge('ausgeschaltet', 'warn'))),
-        busy ? h('div', {}, h('div', { class: 'meter' }, h('i', { style: { width: x.RefreshProgress + '%' } })), h('small', {}, `wird eingelesen, ${fmt.pct(Math.round(x.RefreshProgress))}`)) : h('small', { style: { display: 'block', 'overflow-wrap': 'anywhere' } }, x.Locations.length ? x.Locations.join(', ') : 'von einem verbundenen Server oder ohne Ordner'),
-        h('div', { class: 'actions' }, x.Locations.length > 0 && button('Einlesen', () => scan(x), { sym: 'refresh', small: true }), h('a', { class: 'button', href: 'libraries/' + x.ItemId, style: { 'min-height': '32px', 'font-size': '.9rem' } }, 'Einstellungen')));
-    }));
-    if (!l.length) box.append(empty('Noch keine Bibliothek', 'Eine Bibliothek fasst Ordner mit Filmen, Serien oder Musik zusammen.'));
+    l.show(rows);
   });
-  return box;
+  return l.el;
 }
 
 const bool = (key, label, help, more) => ({ key, label, help, type: 'bool', ...more });

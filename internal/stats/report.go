@@ -366,6 +366,10 @@ func (s *Service) Titles(ctx context.Context, f store.PlaybackFilter, what, sort
 	case "movies":
 		f.Kinds = []store.Kind{dto.BaseItemKindMovie, dto.BaseItemKindVideo, dto.BaseItemKindMusicVideo}
 	}
+	person := ""
+	if what == "users" { // hier meint die Suche den Benutzer, nicht den Titel
+		person, f.Search = strings.ToLower(strings.TrimSpace(f.Search)), ""
+	}
 	l, err := s.Store.Playbacks(ctx, f)
 	if err != nil {
 		return nil, err
@@ -377,7 +381,9 @@ func (s *Service) Titles(ctx context.Context, f store.PlaybackFilter, what, sort
 			return nil, err
 		}
 		for _, p := range l {
-			r.add(p.UserID.String(), p, p.UserID, cmp.Or(names[p.UserID], deletedUser), "")
+			if n := cmp.Or(names[p.UserID], deletedUser); strings.Contains(strings.ToLower(n), person) {
+				r.add(p.UserID.String(), p, p.UserID, n, "")
+			}
 		}
 		return r.list(sort), nil
 	}

@@ -63,7 +63,7 @@ func TestStatsRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	guest := d.AccessToken
-	paths := []string{"/Instant/Status", "/Instant/Stats/Overview", "/Instant/Stats/Titles", "/Instant/Stats/History", "/Instant/Stats/Untouched", "/Instant/Stats/Options", "/Instant/Stats/Titles/" + dto.NewID().String()}
+	paths := []string{"/Instant/Status", "/Instant/Stats/Overview", "/Instant/Stats/Titles", "/Instant/Stats/History", "/Instant/Stats/Clients", "/Instant/Stats/Untouched", "/Instant/Stats/Options", "/Instant/Stats/Titles/" + dto.NewID().String()}
 	for _, p := range paths {
 		if st, _, _ := call(t, e.h, "GET", p, "", ""); st != 401 {
 			t.Error(p, "ohne Anmeldung", st)
@@ -98,6 +98,21 @@ func TestStatsRoutes(t *testing.T) {
 	if e.do(200, "GET", "/Instant/Stats/History?limit=2&search="+url.QueryEscape("das b"), e.tok, "", &l); l.TotalRecordCount != 3 || len(l.Items) != 2 || l.Items[0].Name != "Das Boot" {
 		t.Errorf("%+v", l)
 	}
+	newest := l.Items[0].Id
+	if e.do(200, "GET", "/Instant/Stats/History?outcome=open&method=DirectPlay&reverse=true", e.tok, "", &l); l.TotalRecordCount != 2 || l.Items[0].Id == newest || l.Items[1].Id == newest {
+		t.Errorf("%+v", l)
+	}
+	if e.do(200, "GET", "/Instant/Stats/History?reverse=true", e.tok, "", &l); l.TotalRecordCount != 3 || l.Items[2].Id != newest {
+		t.Errorf("%+v", l)
+	}
+	if e.do(200, "GET", "/Instant/Stats/History?client=TV", e.tok, "", &l); l.TotalRecordCount != 0 {
+		t.Errorf("%+v", l)
+	}
+	var clients []string
+	if e.do(200, "GET", "/Instant/Stats/Clients", e.tok, "", &clients); len(clients) != 0 {
+		t.Error(clients)
+	}
+	e.do(200, "GET", "/Instant/Stats/History?limit=1", e.tok, "", &l)
 	e.do(204, "DELETE", "/Instant/Stats/History/"+l.Items[0].Id, e.tok, "")
 	e.do(404, "DELETE", "/Instant/Stats/History/"+l.Items[0].Id, e.tok, "")
 	if e.do(200, "GET", "/Instant/Stats/Titles?group=movies&sortBy=last&startIndex=5", e.tok, "", &l); l.TotalRecordCount != 1 || len(l.Items) != 0 {
