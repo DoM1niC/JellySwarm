@@ -40,7 +40,7 @@ async function open(r) {
         }, { sym: 'refresh', small: true })),
       same.length > 0 && h('div', { class: 'note' }, icon('users'), h('div', {}, h('b', {}, `${fmt.count(same.length, 'weitere Meldung', 'weitere Meldungen')} zu diesem Titel`), h('ul', {}, same.map((x) => h('li', {}, `${who(x)}: ${reasons[x.Reason]?.[0] ?? x.Reason}${x.Text ? ' – ' + x.Text : ''}`))), h('label', { class: 'check' }, all, 'Mit derselben Antwort versehen'))),
       h('label', { class: 'stack' }, h('span', {}, 'Stand'), status),
-      h('label', { class: 'stack' }, h('span', {}, 'Antwort'), answer, h('small', {}, `Liest ${who(r)} in der App unter „Meine Meldungen“.`)),
+      h('label', { class: 'stack' }, h('span', {}, 'Antwort'), answer, h('small', {}, `Liest ${who(r)} in der App unter Einstellungen → Meldungen.`)),
     ],
     actions: (close) => [button('Löschen', async () => {
       if (!await ask('Meldung löschen?', 'Sie verschwindet auch bei dem, der sie geschrieben hat.', { ok: 'Löschen', danger: true })) return;
