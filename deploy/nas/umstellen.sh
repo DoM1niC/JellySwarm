@@ -14,7 +14,7 @@ ENDE=$(($(date +%s) + 24 * 3600)); frei=0
 while [ "$frei" -lt 2 ]; do
   [ "$(date +%s)" -lt "$ENDE" ] || { log "24 Stunden ohne freie Minute — abgebrochen, nichts geändert"; exit 1; }
   if active; then frei=0; else frei=$((frei + 1)); fi
-  [ "$frei" -lt 2 ] && sleep "${PAUSE:-60}"
+  [ "$frei" -lt 2 ] && sleep "${PAUSE:-60}" 9>&- # ohne die Sperre, sonst bliebe sie nach einem Abbruch noch eine Minute
 done
 VORHER=$(bestand) || { log "Bestand vorher nicht lesbar — abgebrochen, nichts geändert"; exit 1; }
 log "frei — $VORHER"
