@@ -208,12 +208,18 @@ func (s *Store) loadUsers(ctx context.Context, where string, args ...any) ([]*Us
 	}); err != nil {
 		return nil, err
 	}
-	if err := s.each(ctx, `SELECT "UserId", "DisplayName" FROM "InstantUsers" WHERE `+in, []any{arg}, func(r *sql.Rows) error {
+	if err := s.each(ctx, `SELECT "UserId", "DisplayName", "IsManual" FROM "InstantUsers" WHERE `+in, []any{arg}, func(r *sql.Rows) error {
 		var id dto.ID
 		var name string
-		err := r.Scan(&id, &name)
+		var manual bool
+		if err := r.Scan(&id, &name, &manual); err != nil {
+			return err
+		}
+		if !manual {
+			name = dto.PersonName(name, m[id].Name) // frühere Fassungen haben ihn so gespeichert, wie er im Verzeichnis steht
+		}
 		m[id].DisplayName = name
-		return err
+		return nil
 	}); err != nil {
 		return nil, err
 	}

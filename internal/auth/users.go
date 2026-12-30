@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -94,37 +93,17 @@ type CallerFunc func(r *http.Request) (Caller, error)
 
 // displayName macht aus Angaben eines Verzeichnisses einen Anzeigenamen; leer, wenn er nichts über username hinaus sagt.
 func displayName(username, full, given, family string) string {
-	name := full
-	if name = strings.TrimSpace(name); name == "" || strings.EqualFold(name, username) {
+	if full = strings.TrimSpace(full); full == "" || strings.EqualFold(full, username) {
 		if n := strings.TrimSpace(given + " " + family); n != "" {
-			name = n
+			full = n
 		}
 	}
-	name = strings.Join(strings.FieldsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }), " ")
-	if r := []rune(name); len(r) > 100 {
-		name = strings.TrimSpace(string(r[:100]))
-	}
-	if name = single(name); name == username {
-		return ""
-	}
-	return name
-}
-
-// single kürzt „Alex Alex“ auf „Alex“: Wer im Verzeichnis nur einen Namen hat, steht dort oft mit gleichem Vor- und Nachnamen.
-func single(name string) string {
-	w := strings.Fields(name)
-	if n := len(w) / 2; n > 0 && len(w) == 2*n && slices.EqualFunc(w[:n], w[n:], strings.EqualFold) {
-		return strings.Join(w[:n], " ")
-	}
-	return name
+	return dto.PersonName(full, username)
 }
 
 // takeDisplayName speichert einen Anzeigenamen, wenn er neu ist. Fehlt er im Verzeichnis, bleibt der bisherige.
 func takeDisplayName(ctx context.Context, users Users, log *slog.Logger, u *User, name string) {
-	if name == "" {
-		name = single(u.DisplayName) // von einer älteren Fassung doppelt gespeichert
-	}
-	if name == u.DisplayName {
+	if name == "" || name == u.DisplayName {
 		return
 	}
 	if err := users.SetDisplayName(ctx, u.ID, name); err != nil {
