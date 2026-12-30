@@ -35,5 +35,5 @@ diesen Lauf abwarten, dann hier pushen oder den Workflow „image“ starten.
 Keine Zugangsdaten, Kundennamen oder Auszüge aus der Produktion einchecken.
 
 ## Produktion
-Läuft auf `nas` als Container `jellyfin` (Compose in `/opt/jellyfin`), rund 30 Leute schauen dort. Ausrollen nur mit `scripts/nas.sh` (nimmt das fertige Abbild zum aktuellen Commit aus der Registry): wartet auf Leerlauf,
+Läuft auf `nas` als Container `jellyswarm` (Compose in `/opt/jellyfin`; der Ordner heißt weiter so, seine Pfade stehen in der Datenbank), rund 30 Leute schauen dort. Ausrollen nur mit `scripts/nas.sh` (nimmt das fertige Abbild zum aktuellen Commit aus der Registry): wartet auf Leerlauf,
 sichert, prüft, rollt bei Fehlern selbst zurück. Zurück zum Original: `/opt/jellyfin/instant/zurueck.sh`.

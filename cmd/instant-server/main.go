@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -28,6 +29,9 @@ type options struct {
 }
 
 func main() {
+	for name, v := range ownNames(os.Environ()) {
+		os.Setenv(name, v)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
 	}
@@ -54,9 +58,25 @@ func main() {
 	}
 }
 
+// ownNames übersetzt JELLYSWARM_…: Jede Variable des Originals (JELLYFIN_…) und jede eigene (INSTANT_…) gilt auch unter diesem Namen, und der geht vor.
+func ownNames(environ []string) map[string]string {
+	m := map[string]string{}
+	for _, e := range environ {
+		name, v, _ := strings.Cut(e, "=")
+		switch rest, ok := strings.CutPrefix(name, "JELLYSWARM_"); {
+		case !ok:
+		case slices.Contains([]string{"APP_DIR", "DATABASE_URL", "LOG_LEVEL", "SLOW_QUERY"}, rest):
+			m["INSTANT_"+rest] = v
+		default:
+			m["JELLYFIN_"+rest] = v
+		}
+	}
+	return m
+}
+
 // parse liest die Angaben wie StartupOptions und CreateApplicationPaths: Aufruf vor Umgebung vor Vorgabe.
 func parse(args []string, env func(string) (string, bool)) (o options, err error) {
-	f := flag.NewFlagSet("instant-server", flag.ContinueOnError)
+	f := flag.NewFlagSet("jellyswarm", flag.ContinueOnError)
 	str := func(p *string, usage string, names ...string) {
 		for _, n := range names {
 			f.StringVar(p, n, "", usage)

@@ -3,7 +3,7 @@
 # Genommen wird das fertige Abbild aus der Registry, und nur, wenn es zum Commit hier gehört.
 # Gewechselt wird erst, wenn niemand schaut; Verlauf auf dem NAS in /var/log/jellyfin-instant.log, zurück mit /opt/jellyfin/instant/zurueck.sh.
 set -euo pipefail
-cd "$(dirname "$0")/.."; H=${NAS_HOST:-nas}; A=instant-server:12.4-$(date +%Y%m%d-%H%M)
+cd "$(dirname "$0")/.."; H=${NAS_HOST:-nas}; A=jellyswarm:12.4-$(date +%Y%m%d-%H%M)
 Q=${QUELLE:-git.3dns.eu/dom1nic/jellyswarm:nightly}; S=$(git rev-parse HEAD)
 [ -z "$(git status --porcelain)" ] || { echo "Es gibt ungespeicherte Änderungen; ausgerollt wird nur, was im Abbild steckt." >&2; exit 1; }
 tar -C deploy/nas -czf - . | ssh -o BatchMode=yes "$H" "set -e; mkdir -p /opt/jellyfin/instant; cd /opt/jellyfin/instant; tar --no-same-owner -xzf -; chmod 755 *.sh; bash -n umstellen.sh zurueck.sh; rm -f Dockerfile instant-server

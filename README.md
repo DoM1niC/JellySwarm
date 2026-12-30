@@ -1,6 +1,6 @@
 # JellySwarm
 
-Der Jellyfin-Server von 3DNS, neu geschrieben in Go (Programmname `instant-server`). Er ist ein Ersatz an Ort und Stelle für Jellyfin **12.4**: gleiche Schnittstelle, gleiche
+Der Jellyfin-Server von 3DNS, neu geschrieben in Go. Er ist ein Ersatz an Ort und Stelle für Jellyfin **12.4**: gleiche Schnittstelle, gleiche
 `jellyfin.db`, gleiche Einstellungen, gleiche Kennungen. Clients, Anmeldungen und Fortschritte bleiben beim Wechsel erhalten, und das Original kann
 mit denselben Daten jederzeit wieder übernehmen. [So geht der Wechsel.](MIGRATION.md)
 
@@ -44,13 +44,13 @@ In der neuen Oberfläche hat jeder Titel im Menü „…“ den Punkt „Problem
 ![Eine Meldung bearbeiten](docs/meldung.webp)
 
 ## Neue Oberfläche und Desktop-App
-`http://<server>:8096/app/` öffnet die eigene Oberfläche, die gewohnte bleibt unter `/web/`. Was beim Aufruf der bloßen Adresse kommt, steht unter `/admin/settings/branding` („Die Adresse des Servers öffnet“).
-Mit „Neue Oberfläche“ führen dort auch Lesezeichen und geteilte Links auf `/web/` hin: Sie öffnen denselben Titel, und wer im Browser angemeldet war, bleibt es (über Quick Connect). Die Jellyfin-Apps, die `/web/`
+Die eigene Oberfläche (`/app/`) ist überall dabei, im Docker-Abbild wie in den Paketen, und öffnet sich nach der Einrichtung von selbst. Wer lieber die gewohnte von Jellyfin hat, stellt das unter `/admin/settings/branding`
+um („Die Adresse des Servers öffnet“). Mit „Neue Oberfläche“ (Vorgabe) führen dort auch Lesezeichen und geteilte Links auf `/web/` hin: Sie öffnen denselben Titel, und wer im Browser angemeldet war, bleibt es (über Quick Connect). Die Jellyfin-Apps, die `/web/`
 in ihr eigenes Fenster laden (Android, iPhone, Windows, Mac, Linux, Xbox, LG), bekommen weiter die gewohnte Oberfläche; im Browser geht das mit `/web/?classic=1`. Mit „Nur die neue Oberfläche“ ist im Browser auch das gesperrt; alte Adressen führen
 immer zur passenden Seite der neuen.
 Teilt jemand die Adresse in einem Messenger, zeigt die Vorschau Namen, Beschreibung und ein Bild des Servers (`/app/og.jpg`; mit eingeschaltetem Startbild liegt dieses darunter). Der Name steht auch im Titel des
 Browserfensters. Beschreibung und Bild: `/admin/settings/branding`, „Linkvorschau“. Titel aus der Mediathek verrät die Vorschau nie.
-Sie steckt im Docker-Abbild und in den Paketen ohne Docker (Ordner `jellyswarm-web` neben dem Programm; anderer Ort: `INSTANT_APP_DIR` oder `--appdir`). Quelltext und die Apps für Windows, macOS und
+Ihre Dateien liegen im Ordner `jellyswarm-web` neben dem Programm (anderer Ort: `JELLYSWARM_APP_DIR` oder `--appdir`). Quelltext und die Apps für Windows, macOS und
 Linux (x64 und arm64): [JellySwarm_webclient](https://git.3dns.eu/dom1nic/JellySwarm_webclient).
 
 ## Server verbinden
@@ -70,8 +70,15 @@ Zwischen Servern über das Internet nur `https://` verwenden: Nach dem Verbinden
 ## Installieren
 **Du hast schon Jellyfin?** [Von Jellyfin zu JellySwarm wechseln](MIGRATION.md) führt in vier Schritten hin und bei Bedarf wieder zurück.
 
+**Neu anfangen mit Docker**, die neue Oberfläche ist dabei:
+```bash
+docker run -d --name jellyswarm --hostname jellyswarm --restart unless-stopped -p 8096:8096 \
+  -v ./config:/config -v ./cache:/cache -v /srv/medien:/medien:ro git.3dns.eu/dom1nic/jellyswarm:nightly
+```
+Danach `http://<server>:8096` öffnen und einrichten. Mit Compose, Caddy und Zertifikat: die Vorlage `compose.yaml` unten.
+
 Bei jedem Push auf `main` entsteht der Stand „nightly“ neu und ersetzt den vorigen, für **x64 und arm64**:
-- **Docker:** `git.3dns.eu/dom1nic/jellyswarm:nightly` statt `jellyfin/jellyfin:12.4`, sonst bleibt alles gleich. Docker wählt die passende Plattform selbst.
+- **Docker:** `git.3dns.eu/dom1nic/jellyswarm:nightly` statt `jellyfin/jellyfin:12.4`, Ordner und Port bleiben gleich. Docker wählt die passende Plattform selbst.
 - **Ohne Docker:** `jellyswarm-linux-x64.tar.gz` oder `jellyswarm-linux-arm64.tar.gz` aus dem Release [nightly](https://git.3dns.eu/dom1nic/JellySwarm/releases/tag/nightly).
   Dazu gehören `jellyfin-ffmpeg` und `jellyfin-web` (`--ffmpeg`, `--webdir`), für Logos im SVG-Format `rsvg-convert` (Paket `librsvg2-bin`).
 
@@ -90,17 +97,20 @@ Hinter Caddy oder nginx gehört dessen Adresse unter `/admin/settings/network` i
 Regeln für Heimnetz und Internet greifen falsch. Caddyfile und nginx.conf zeigen auch, wie `/admin` nur aus dem Heimnetz erreichbar ist.
 
 ## Starten
-Wie das Original: gleiche Schalter (`--datadir`, `--configdir` …) und Umgebungsvariablen (`JELLYFIN_DATA_DIR` …). Das `Dockerfile` setzt auf `jellyfin/jellyfin:12.4` auf und
+Wie das Original: gleiche Schalter (`--datadir`, `--configdir` …) und Umgebungsvariablen (`JELLYFIN_DATA_DIR` …). Jede davon gilt auch mit
+`JELLYSWARM_` am Anfang; steht beides da, geht dieser Name vor. Wer sich den Rückweg offenhalten will, bleibt bei `JELLYFIN_`, denn nur das versteht auch das Original. Das `Dockerfile` setzt auf `jellyfin/jellyfin:12.4` auf und
 übernimmt dessen ffmpeg und Grafiktreiber. Zusätzlich:
 
 | Variable | Bedeutung |
 |---|---|
-| `INSTANT_DATABASE_URL` | `postgres://…` statt `jellyfin.db` |
-| `INSTANT_APP_DIR` | Ordner der eigenen Oberfläche, sonst `jellyswarm-web` neben dem Programm |
-| `INSTANT_LOG_LEVEL` | `debug`, `info`, `warn`, `error` |
-| `INSTANT_SLOW_QUERY` | Abfragen ab dieser Dauer protokollieren, z. B. `50ms` |
+| `JELLYSWARM_DATABASE_URL` | `postgres://…` statt `jellyfin.db` |
+| `JELLYSWARM_APP_DIR` | Ordner der eigenen Oberfläche, sonst `jellyswarm-web` neben dem Programm |
+| `JELLYSWARM_LOG_LEVEL` | `debug`, `info`, `warn`, `error` |
+| `JELLYSWARM_SLOW_QUERY` | Abfragen ab dieser Dauer protokollieren, z. B. `50ms` |
 
-**Umzug auf PostgreSQL:** im Dashboard eine Sicherung anlegen, dann den Server einmal mit `INSTANT_DATABASE_URL=…` und `--restore-archive <zip>` starten. Die SQLite-Datei bleibt liegen.
+Die früheren Namen dieser vier (`INSTANT_…`) gelten weiter.
+
+**Umzug auf PostgreSQL:** im Dashboard eine Sicherung anlegen, dann den Server einmal mit `JELLYSWARM_DATABASE_URL=…` und `--restore-archive <zip>` starten. Die SQLite-Datei bleibt liegen.
 Zurück zum Original geht es danach nur noch mit dem Stand der SQLite-Datei.
 
 ## Entwickeln
@@ -119,7 +129,7 @@ Gebaut und getestet wird auf `ms-s1-max` in Wegwerf-Containern:
 | `test/rueckweg/start.sh` | prüft, dass das Original die Daten danach übernehmen kann |
 
 ## Ausrollen auf dem NAS
-`scripts/nas.sh` holt das fertige Abbild aus der Registry (es muss zum aktuellen Commit gehören) und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit; danach auf dem NAS `SOFORT=1 ./umstellen.sh <abbild>`, wenn es nicht warten soll). Vorher werden Datenbank und Einstellungen nach
+`scripts/nas.sh` holt das fertige Abbild aus der Registry (es muss zum aktuellen Commit gehören) und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit; danach auf dem NAS `SOFORT=1 ./umstellen.sh <abbild>`, wenn es nicht warten soll). Eine neuere Umstellung löst eine noch wartende ab. Der Container heißt `jellyswarm`; der Ordner bleibt `/opt/jellyfin`, weil seine Pfade in der Datenbank stehen. Vorher werden Datenbank und Einstellungen nach
 `/opt/jellyfin/backup-vor-instant-…` gesichert; stimmt danach etwas nicht, kommt der alte Stand von selbst zurück. Verlauf: `/var/log/jellyfin-instant.log`.
 Alte Sicherungen (je etwa 600 MB) räumt niemand weg.
 

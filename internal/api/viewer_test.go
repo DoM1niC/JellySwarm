@@ -191,10 +191,6 @@ func TestApp(t *testing.T) {
 		return h.Get("Location")
 	}
 	if home() != "web/" {
-		t.Error(home())
-	}
-	e.do(200, "POST", "/Instant/Web", e.tok, `{"Home":"app"}`)
-	if home() != "web/" {
 		t.Error("ohne Dateien bleibt es bei der bisherigen Oberfläche")
 	}
 	for n, b := range map[string]string{"index.html": "<!doctype html>Neu", "assets/x-1a2b.js": "1", "manifest.webmanifest": "{}"} {
@@ -206,6 +202,9 @@ func TestApp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if home() != "web/" {
+		t.Error("die Einrichtung läuft in der Oberfläche des Originals")
+	}
 	k := e.Config.Server()
 	wizard := *k
 	wizard.IsStartupWizardCompleted = true
@@ -213,8 +212,13 @@ func TestApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	if home() != "app/" {
-		t.Error(home())
+		t.Error("ohne Wahl gilt die eigene Oberfläche:", home())
 	}
+	e.do(200, "POST", "/Instant/Web", e.tok, `{"Home":"classic"}`)
+	if home() != "web/" {
+		t.Error("gewählt ist die gewohnte:", home())
+	}
+	e.do(200, "POST", "/Instant/Web", e.tok, `{"Home":"app"}`)
 	for p, want := range map[string]string{"/web/": "../app/", "/web/index.html": "../app/", "/web/?x=1": "../app/", "/web/?classic=1": "", "/web/index.html?classic=1": "", "/web/config.json": "", "/web/main.js": ""} {
 		if _, h, _ := hole(t, e, "GET", p, "User-Agent", firefox); h.Get("Location") != want {
 			t.Errorf("%s: %q statt %q", p, h.Get("Location"), want)

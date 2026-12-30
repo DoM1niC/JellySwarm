@@ -14,7 +14,7 @@ ConfigurationDirectory=jellyswarm
 CacheDirectory=jellyswarm
 LogsDirectory=jellyswarm
 ExecStart=/usr/local/bin/instant-server --datadir ${STATE_DIRECTORY} --configdir ${CONFIGURATION_DIRECTORY} --cachedir ${CACHE_DIRECTORY} --logdir ${LOGS_DIRECTORY} --webdir /usr/share/jellyfin/web --ffmpeg /usr/lib/jellyfin-ffmpeg/ffmpeg
-#Environment=INSTANT_DATABASE_URL=postgres://jellyswarm:…@localhost/jellyswarm
+#Environment=JELLYSWARM_DATABASE_URL=postgres://jellyswarm:…@localhost/jellyswarm
 Restart=on-failure
 TimeoutStopSec=30
 # Grafikkarte zum Umwandeln

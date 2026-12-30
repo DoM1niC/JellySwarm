@@ -1,4 +1,4 @@
-# Instant Server im Abbild von Jellyfin: gleiches ffmpeg, gleiche Grafiktreiber, gleiche Ordner und Umgebungsvariablen.
+# JellySwarm im Abbild von Jellyfin: gleiches ffmpeg, gleiche Grafiktreiber, gleiche Ordner und Umgebungsvariablen.
 # Wer von jellyfin/jellyfin wechselt, ändert nur den Namen des Abbilds; zurück geht es genauso.
 ARG JELLYFIN=jellyfin/jellyfin:12.4
 # Das Programm entsteht ohne C-Bibliotheken und damit für jede Plattform ohne Emulation.
@@ -26,11 +26,17 @@ COPY --from=app /jellyswarm-web /jellyswarm-web
 FROM ${JELLYFIN}
 # Zeichnet Logos im SVG-Format; das mitgelieferte ffmpeg kann das nicht
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends librsvg2-bin >/dev/null && rm -rf /var/lib/apt/lists/*
-COPY --from=bau /instant-server /usr/local/bin/instant-server
-COPY --from=app /jellyswarm-web /usr/local/bin/jellyswarm-web
+COPY --from=bau /instant-server /jellyswarm/jellyswarm
+COPY --from=app /jellyswarm-web /jellyswarm/jellyswarm-web
+RUN ln -s /jellyswarm/jellyswarm /usr/local/bin/jellyswarm && ln -s /jellyswarm/jellyswarm /usr/local/bin/instant-server
 # jemalloc bringt nur dem Original etwas
 ENV LD_PRELOAD=
 # Startet es? Für eine fremde Plattform sähe man es sonst erst beim Nutzer.
-RUN /usr/local/bin/instant-server --help >/dev/null 2>&1
-HEALTHCHECK --interval=30s --timeout=30s --start-period=20s --retries=3 CMD ["/usr/local/bin/instant-server", "healthcheck"]
-ENTRYPOINT ["/usr/local/bin/instant-server"]
+RUN jellyswarm --help >/dev/null 2>&1
+LABEL org.opencontainers.image.title="JellySwarm" \
+      org.opencontainers.image.description="Medienserver mit eigener Oberfläche, Ersatz für Jellyfin 12.4 an Ort und Stelle" \
+      org.opencontainers.image.url="https://git.3dns.eu/dom1nic/JellySwarm" \
+      org.opencontainers.image.source="https://git.3dns.eu/dom1nic/JellySwarm" \
+      org.opencontainers.image.documentation="https://git.3dns.eu/dom1nic/JellySwarm/src/branch/main/README.md"
+HEALTHCHECK --interval=30s --timeout=30s --start-period=20s --retries=3 CMD ["/jellyswarm/jellyswarm", "healthcheck"]
+ENTRYPOINT ["/jellyswarm/jellyswarm"]

@@ -4,11 +4,13 @@ name: jellyswarm
 
 services:
   jellyswarm:
-    image: git.3dns.eu/dom1nic/jellyswarm:nightly # x64 und arm64
+    image: git.3dns.eu/dom1nic/jellyswarm:nightly # x64 und arm64, die neue Oberfläche ist dabei
+    container_name: jellyswarm
+    hostname: jellyswarm # so heißt der Server in den Apps, bis er in den Einstellungen einen Namen bekommt
     restart: unless-stopped
     user: ${BENUTZER:-1000:1000} # muss die Medien lesen und CONFIG und CACHE beschreiben dürfen
     environment:
-      JELLYFIN_PublishedServerUrl: https://${DOMAIN:?}
+      JELLYSWARM_PublishedServerUrl: https://${DOMAIN:?}
     volumes:
       - ${CONFIG:-./config}:/config
       - ${CACHE:-./cache}:/cache

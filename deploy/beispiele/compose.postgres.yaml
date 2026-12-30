@@ -4,7 +4,7 @@
 services:
   jellyswarm:
     environment:
-      INSTANT_DATABASE_URL: postgres://jellyswarm:${POSTGRES_PASSWORD:?}@postgres:5432/jellyswarm?sslmode=disable
+      JELLYSWARM_DATABASE_URL: postgres://jellyswarm:${POSTGRES_PASSWORD:?}@postgres:5432/jellyswarm?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy

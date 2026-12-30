@@ -1,17 +1,18 @@
 # Gemeinsames für umstellen.sh und zurueck.sh (läuft auf dem NAS als root)
-# Ordner, Container und Port sind nur zum Proben mit einer Kopie einstellbar
+# Ordner, Port, Protokoll und Schlüssel sind nur zum Proben mit einer Kopie einstellbar
 DIR=${DIR:-/opt/jellyfin}
-NAME=${NAME:-jellyfin}
 URL=http://127.0.0.1:${PORT:-8096}
 DATA=$DIR/data_stable
 YML=$DIR/docker-compose.yml
+NAME=$(sed -nE 's/^    container_name: ([a-z]+)$/\1/p' "$YML") # Dienst und Container heißen gleich
+[ -n "$NAME" ] || { echo "Kein container_name in $YML"; exit 1; }
 LOG=${LOG:-/var/log/jellyfin-instant.log}
 ORIGINAL=jellyfin/jellyfin:12.4
 
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 
 # Schlüssel des Frontends; steht nie im Protokoll und nie in einer Prozessliste (curl liest ihn von der Standardeingabe)
-KEY=$(python3 -I -c 'import json; print(json.load(open("/opt/warez_frontend/config.json"))["jellyfin"]["apiKey"])')
+KEY=${KEY:-$(python3 -I -c 'import json; print(json.load(open("/opt/warez_frontend/config.json"))["jellyfin"]["apiKey"])')}
 api() { printf 'header = "Authorization: MediaBrowser Token=\\"%s\\""\n' "$KEY" | curl -fsS -m "${2:-10}" -K - "$URL$1"; }
 
 # 0 = jemand schaut (ffmpeg läuft oder eine Sitzung hat sich in den letzten 5 Minuten mit laufendem Titel gemeldet), 1 = frei
@@ -52,6 +53,14 @@ print("Filme", z["MovieCount"], "Serien", z["SeriesCount"], "Folgen", z["Episode
 abbild_setzen() { sed -i -E "s#^(    image: ).*#\1$1#" "$YML" && grep -qx "    image: $1" "$YML"; }
 starten() { (cd "$DIR" && docker compose up -d --force-recreate "$NAME") >>"$LOG" 2>&1; }
 stoppen() { (cd "$DIR" && docker compose stop -t 60 "$NAME") >>"$LOG" 2>&1; }
+
+# benennt Dienst und Container um; der alte Container muss stehen. Projekt und Netz bleiben: An dessen Adressen hängen die „Bekannten Proxys“.
+umbenennen() {
+  [ "$NAME" = "$1" ] && return
+  (cd "$DIR" && docker compose rm -f "$NAME") >>"$LOG" 2>&1 &&
+    sed -i -E "s/^  $NAME:\$/  $1:/; s/^(    container_name: )$NAME\$/\1$1/" "$YML" &&
+    grep -qx "  $1:" "$YML" && grep -qx "    container_name: $1" "$YML" && NAME=$1
+}
 
 # Daten aus einer Sicherung zurückholen (Server muss stehen)
 daten_zurueck() {

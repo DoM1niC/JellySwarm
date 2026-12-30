@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -46,6 +47,14 @@ func TestParse(t *testing.T) {
 	}
 	if l := withoutRestore([]string{"s", "--restore-archive", "a.zip", "-d", "/x", "--restore-archive=b"}); !slices.Equal(l, []string{"s", "-d", "/x"}) {
 		t.Error(l)
+	}
+}
+
+func TestOwnNames(t *testing.T) {
+	t.Parallel()
+	got := ownNames([]string{"JELLYFIN_DATA_DIR=/a", "JELLYSWARM_DATA_DIR=/b=c", "JELLYSWARM_DATABASE_URL=postgres://x", "JELLYSWARM_kestrel__socket=true", "PATH=/bin"})
+	if want := map[string]string{"JELLYFIN_DATA_DIR": "/b=c", "INSTANT_DATABASE_URL": "postgres://x", "JELLYFIN_kestrel__socket": "true"}; !maps.Equal(got, want) {
+		t.Error(got)
 	}
 }
 

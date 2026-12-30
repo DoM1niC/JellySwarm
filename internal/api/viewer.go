@@ -49,13 +49,13 @@ const (
 	homeOnly    = "only" // wie app, und im Browser geht es auch auf Wunsch nicht mehr zur Oberfläche des Originals
 )
 
-// home sagt, welche Oberfläche Browser bekommen. Den Einrichtungsassistenten hat nur die des Originals.
+// home sagt, welche Oberfläche Browser bekommen; ohne Wahl die eigene. Den Einrichtungsassistenten hat nur die des Originals.
 func (s *Server) home(ctx context.Context) string {
 	v, err := s.Store.Setting(ctx, settingHome)
-	if err != nil || v == "" || !s.appPresent() || !s.Config.Server().IsStartupWizardCompleted {
+	if err != nil || !s.appPresent() || !s.Config.Server().IsStartupWizardCompleted {
 		return homeClassic
 	}
-	return v
+	return cmp.Or(v, homeApp)
 }
 
 type webOptionsDto struct {
@@ -468,7 +468,11 @@ func (s *Server) registerViewer() {
 		if err != nil {
 			return err
 		}
-		return c.JSON(webOptionsDto{cmp.Or(v, homeClassic), s.appPresent(), s.shareName(), &d})
+		present, sonst := s.appPresent(), homeClassic
+		if present {
+			sonst = homeApp
+		}
+		return c.JSON(webOptionsDto{cmp.Or(v, sonst), present, s.shareName(), &d})
 	}
 	s.on("GetWebOptions", options)
 	s.on("SetWebOptions", func(c *Ctx) error {

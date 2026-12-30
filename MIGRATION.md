@@ -38,14 +38,22 @@ sudo tar -cf /var/lib/jellyfin-sicherung.tar /var/lib/jellyfin /etc/jellyfin
 
 ## 3. Umstellen
 ### Docker, Abbild `jellyfin/jellyfin`
-In der `compose.yaml` nur diese eine Zeile ändern, alles andere bleibt:
+In der `compose.yaml` reicht diese eine Zeile, alles andere bleibt. Die neue Oberfläche ist im Abbild schon dabei:
 ```yaml
     image: git.3dns.eu/dom1nic/jellyswarm:nightly   # vorher: jellyfin/jellyfin:12.4
 ```
 ```bash
 docker compose up -d
 ```
-Ohne Compose: `docker rm jellyfin` und denselben `docker run …` mit dem neuen Namen des Abbilds. In Portainer, Unraid oder auf einem Synology-NAS ist es das Feld mit dem Namen des Abbilds.
+**Auch den Container umbenennen** (freiwillig): erst mit `docker compose down` den alten entfernen, dann in der `compose.yaml` zusätzlich diese Namen ändern und wieder `docker compose up -d`:
+```yaml
+services:
+  jellyswarm:                    # vorher: jellyfin
+    container_name: jellyswarm   # vorher: jellyfin; fehlt die Zeile, einfach weglassen
+```
+Ordner und Pfade behalten ihre Namen, sie stehen in der Datenbank. Spricht ein Proxy im selben Docker-Netz den Server mit `jellyfin:8096` an, dort ebenfalls `jellyswarm:8096` eintragen.
+
+Ohne Compose: `docker rm jellyfin` und denselben `docker run …` mit dem neuen Namen des Abbilds und `--name jellyswarm`. In Portainer, Unraid oder auf einem Synology-NAS ist es das Feld mit dem Namen des Abbilds.
 
 ### Docker, Abbild `linuxserver/jellyfin`
 Dort liegen die Ordner im Container anders. Deshalb zusätzlich die vier Variablen setzen und `PUID`/`PGID` durch `user` ersetzen:
@@ -78,7 +86,8 @@ sudo systemctl start jellyfin
 Der Dienst heißt weiter `jellyfin` und benutzt weiter ffmpeg und Weboberfläche des Pakets. `apt-mark hold` hält das Paket bei 12.4, damit beides zusammenpasst.
 
 ## 4. Nachsehen
-- Die Weboberfläche ist unter der gewohnten Adresse da, und du bist noch angemeldet.
+- Unter der gewohnten Adresse öffnet sich im Browser die neue Oberfläche, und du bist noch angemeldet. Die von Jellyfin gibt es weiter unter `/web/?classic=1`; welche sich öffnet, steht unter
+  `http://<server>:8096/admin/settings/branding`. Die Jellyfin-Apps für Handy, Fernseher und Computer bleiben, wie sie sind.
 - „Weiterschauen“ sieht aus wie vorher, und ein Film startet.
 - Neu ist `http://<server>:8096/admin`: Verwaltung und Statistik. Frühere Wiedergaben stehen dort schon drin, soweit Jellyfin sie festgehalten hat.
 
