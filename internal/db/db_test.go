@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,6 +85,52 @@ func TestReopenAndVersion(t *testing.T) {
 	d.Close()
 	if _, err = Open(t.Context(), p); err == nil || !strings.Contains(err.Error(), "neueren") {
 		t.Error("neuere Datenbank muss abgelehnt werden:", err)
+	}
+}
+
+// Wer den Schritt über 12.4 auslässt, bekommt das gesagt, und seine Daten bleiben, wie sie sind.
+func TestTooOld(t *testing.T) {
+	t.Parallel()
+	alt := t.TempDir() // wie 10.10: Benutzer in jellyfin.db, Mediathek in library.db
+	x, err := sql.Open("sqlite", filepath.Join(alt, "jellyfin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.Exec(`CREATE TABLE "Users" ("Id" TEXT); CREATE TABLE "__EFMigrationsHistory" ("MigrationId" TEXT PRIMARY KEY, "ProductVersion" TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	x.Close()
+	sehrAlt := t.TempDir()
+	if err := os.WriteFile(filepath.Join(sehrAlt, "library.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{alt, sehrAlt} {
+		if _, err := Open(t.Context(), filepath.Join(dir, "jellyfin.db")); !errors.Is(err, errOld) {
+			t.Error("zu alte Datenbank muss abgelehnt werden:", err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(sehrAlt, "jellyfin.db")); err == nil {
+		t.Error("neue Datenbank neben library.db angelegt")
+	}
+	vorletzte := filepath.Join(t.TempDir(), "jellyfin.db") // wie 10.11 bis 12.3
+	d, err := Open(t.Context(), vorletzte)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(t.Context(), `DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = ?`, lastMigration); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if _, err := Open(t.Context(), vorletzte); err == nil || !strings.Contains(err.Error(), "älter als Jellyfin 12.4") {
+		t.Error("Datenbank vor 12.4 muss abgelehnt werden:", err)
+	}
+	if x, err = sql.Open("sqlite", filepath.Join(alt, "jellyfin.db")); err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	var n int
+	if err := x.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'`).Scan(&n); err != nil || n != 2 {
+		t.Error("Tabellen verändert:", n, err)
 	}
 }
 

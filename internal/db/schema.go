@@ -13,14 +13,20 @@ import (
 // lastMigration ist der letzte Schemastand von Jellyfin 12.4, den dieser Server versteht.
 const lastMigration = "20261002210711_MakeOwnerIdIndexesPartial"
 
+// errOld: Bis 10.10 lag die Mediathek in library.db, daneben gab es jellyfin.db schon mit Benutzern und der Liste der Umstellungen.
+var errOld = errors.New("die Datenbank ist älter als Jellyfin 10.11; bitte erst einmal mit Jellyfin 12.4 starten, damit sie umgestellt wird")
+
 func (d *DB) prepareSchema(ctx context.Context) error {
-	var vorhanden int
-	pruef := `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='BaseItems'`
+	var vorhanden, verlauf int
+	pruef := `SELECT COUNT(CASE WHEN name = 'BaseItems' THEN 1 END), COUNT(CASE WHEN name = '__EFMigrationsHistory' THEN 1 END) FROM sqlite_master WHERE type = 'table'`
 	if d.dialect == Postgres {
-		pruef = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'BaseItems'`
+		pruef = `SELECT COUNT(CASE WHEN table_name = 'BaseItems' THEN 1 END), COUNT(CASE WHEN table_name = '__EFMigrationsHistory' THEN 1 END) FROM information_schema.tables WHERE table_schema = current_schema()`
 	}
-	if err := d.write.QueryRowContext(ctx, pruef).Scan(&vorhanden); err != nil {
+	if err := d.write.QueryRowContext(ctx, pruef).Scan(&vorhanden, &verlauf); err != nil {
 		return err
+	}
+	if vorhanden == 0 && verlauf > 0 {
+		return errOld
 	}
 	if vorhanden == 0 {
 		slog.Info("Datenbank wird angelegt")
@@ -41,7 +47,7 @@ func (d *DB) prepareSchema(ctx context.Context) error {
 func (d *DB) checkVersion(ctx context.Context) error {
 	rows, err := d.write.QueryContext(ctx, `SELECT "MigrationId" FROM "__EFMigrationsHistory"`)
 	if err != nil {
-		return errors.New("die Datenbank ist älter als Jellyfin 10.11; bitte erst einmal mit Jellyfin 12.4 starten, damit sie umgestellt wird")
+		return errOld
 	}
 	defer rows.Close()
 	bekannt := map[string]bool{}

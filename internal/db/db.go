@@ -9,6 +9,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/url"
 	"os"
@@ -88,6 +89,11 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 		d.read = d.write
 	} else {
 		pfad := strings.TrimPrefix(dsn, "sqlite:")
+		if _, err := os.Stat(pfad); errors.Is(err, fs.ErrNotExist) {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(pfad), "library.db")); err == nil { // vor 10.7 gab es nur diese
+				return nil, errOld
+			}
+		}
 		if err := os.MkdirAll(filepath.Dir(pfad), 0o755); err != nil {
 			return nil, err
 		}

@@ -2,7 +2,7 @@
 
 Der Jellyfin-Server von 3DNS, neu geschrieben in Go (Programmname `instant-server`). Er ist ein Ersatz an Ort und Stelle für Jellyfin **12.4**: gleiche Schnittstelle, gleiche
 `jellyfin.db`, gleiche Einstellungen, gleiche Kennungen. Clients, Anmeldungen und Fortschritte bleiben beim Wechsel erhalten, und das Original kann
-mit denselben Daten jederzeit wieder übernehmen.
+mit denselben Daten jederzeit wieder übernehmen. [So geht der Wechsel.](MIGRATION.md)
 
 ## Zusätzlich zum Original
 - **LDAP und SSO (OpenID Connect) eingebaut.** Gelesen werden die vorhandenen `LDAP-Auth.xml` und `SSO-Auth.xml`, die Einstellungsseiten sind dieselben.
@@ -44,6 +44,8 @@ Danach sieht jeder Server die Bibliotheken aller anderen, auch untereinander. Wa
 Zwischen Servern über das Internet nur `https://` verwenden: Nach dem Verbinden steht der Zugang wie bei jedem Jellyfin-Client in den Anfragen.
 
 ## Installieren
+**Du hast schon Jellyfin?** [Von Jellyfin zu JellySwarm wechseln](MIGRATION.md) führt in vier Schritten hin und bei Bedarf wieder zurück.
+
 Bei jedem Push auf `main` entsteht der Stand „nightly“ neu und ersetzt den vorigen, für **x64 und arm64**:
 - **Docker:** `git.3dns.eu/dom1nic/jellyswarm:nightly` statt `jellyfin/jellyfin:12.4`, sonst bleibt alles gleich. Docker wählt die passende Plattform selbst.
 - **Ohne Docker:** `jellyswarm-linux-x64.tar.gz` oder `jellyswarm-linux-arm64.tar.gz` aus dem Release [nightly](https://git.3dns.eu/dom1nic/JellySwarm/releases/tag/nightly).
