@@ -79,7 +79,7 @@ func (m *Manager) userDto(u *store.User) *dto.UserDto {
 	if len(apps) > 0 && !slices.ContainsFunc(apps, func(a dto.CastReceiverApplication) bool { return a.Id == k.CastReceiverId }) {
 		k.CastReceiverId = apps[0].Id
 	}
-	d := &dto.UserDto{Name: u.Name, Id: u.ID, ServerId: m.ServerID, EnableAutoLogin: &u.EnableAutoLogin, LastLoginDate: u.LastLoginDate.Ptr(), LastActivityDate: u.LastActivityDate.Ptr(), Configuration: &k, Policy: &p}
+	d := &dto.UserDto{Name: u.Name, DisplayName: u.DisplayName, Id: u.ID, ServerId: m.ServerID, EnableAutoLogin: &u.EnableAutoLogin, LastLoginDate: u.LastLoginDate.Ptr(), LastActivityDate: u.LastActivityDate.Ptr(), Configuration: &k, Policy: &p}
 	if u.ImagePath != "" {
 		d.PrimaryImageTag = images.CacheTag(u.ImagePath, u.ImageModified)
 	}

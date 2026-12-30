@@ -1,6 +1,8 @@
 // Gerüst: Anmeldung, Menü, Wege und Suche. Jede Seite ist ein Modul mit einer Funktion, die ein Element liefert.
-import { api, avatar, button, dialog, failed, findToken, fmt, forget, h, href, icon, root, session, signIn, signOut, ssoProviders, ssoReturn, ssoStart, toast, ask, ApiError } from './core.js';
+import { api, avatar, button, dialog, failed, findToken, fmt, forget, h, href, icon, label, root, session, signIn, signOut, ssoProviders, ssoReturn, ssoStart, toast, ask, ApiError } from './core.js';
 import { hideTip } from './charts.js';
+import { appear, blend, forgetGlide, glide, vanish } from './motion.js';
+import { installSelects } from './select.js';
 import { index as settingsIndex, pages as settingsPages } from './settings.js';
 
 const menu = [
@@ -26,6 +28,7 @@ let shell = null;
 
 const route = () => location.pathname.slice(root.pathname.length).replace(/\/+$/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
 let place = location.href;
+let shown = null; // zuletzt gezeigter Weg
 
 export async function go(path, { replace, force } = {}) {
   const u = new URL(path, root);
@@ -54,6 +57,7 @@ async function show() {
   for (const a of shell.nav.querySelectorAll('a')) {
     if (a.dataset.path === first) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
+  glide(shell.nav, 'menu');
   document.body.classList.remove('menu-open');
   const main = h('div', { class: 'page' });
   const head = h('header', { class: 'page-head' }, h('h1', {}, m?.name ?? 'Nicht gefunden'), h('div', { class: 'actions' }));
@@ -75,13 +79,20 @@ async function show() {
     if (current === mine) shell.main.classList.remove('loading');
   }
   shell.main.replaceChildren(main);
+  const before = shown?.split('/')[0], path = [first, ...rest].join('/');
+  for (const nav of main.querySelectorAll('.tabs, .subnav')) {
+    if (before !== first) forgetGlide(nav.className);
+    glide(nav, nav.className);
+  }
+  if (path !== shown) appear(before === first ? main.querySelector('.settings') ?? main : main); // nicht nach jedem Speichern
+  shown = path;
   if (!ctx.field) scrollTo(0, 0);
 }
 
 // ---- Suche ----
 
 function palette() {
-  if (document.querySelector('dialog.palette')) return;
+  if (document.querySelector('dialog.palette[open]')) return;
   const all = [...menu.filter((m) => !m.title).map((m) => ({ name: m.name, sub: 'Seite', sym: m.sym, to: m.path })),
     ...['titles:Titel', 'users:Benutzer', 'history:Verlauf', 'untouched:Nie gesehen'].map((x) => { const [p, n] = x.split(':'); return { name: 'Statistik: ' + n, sub: 'Seite', sym: 'chart', to: 'stats/' + p }; }),
     ...settingsPages.map((p) => ({ name: p.name, sub: 'Einstellungen', sym: p.sym ?? 'gear', to: 'settings/' + p.id })), ...settingsIndex()];
@@ -107,7 +118,7 @@ function palette() {
     if (d && hits.length) { e.preventDefault(); mark((at + d + hits.length) % hits.length); list.children[at].scrollIntoView({ block: 'nearest' }); }
     if (e.key === 'Enter') { e.preventDefault(); open(hits[at]); }
   } });
-  const d = h('dialog', { class: 'palette', 'aria-label': 'Suche', onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => d.remove() }, h('div', { class: 'palette-input' }, icon('search'), input), list);
+  const d = h('dialog', { class: 'palette', 'aria-label': 'Suche', onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => vanish(d) }, h('div', { class: 'palette-input' }, icon('search'), input), list);
   document.body.append(d);
   d.showModal();
   draw();
@@ -126,7 +137,7 @@ theme();
 function frame() {
   const nav = h('nav', { 'aria-label': 'Hauptmenü' }, menu.map((m) => (m.title ? h('p', {}, m.title) : h('a', { href: m.path || './', 'data-path': m.path }, icon(m.sym), h('span', {}, m.name)))));
   const main = h('main', { id: 'inhalt' });
-  const look = h('select', { 'aria-label': 'Darstellung', onchange: () => theme(look.value) }, [['', 'Wie das System'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([v, t]) => h('option', { value: v }, t)));
+  const look = h('select', { 'aria-label': 'Darstellung', onchange: () => blend(() => theme(look.value)) }, [['', 'Wie das System', 'device'], ['light', 'Hell', 'sun'], ['dark', 'Dunkel', 'moon']].map(([v, t, sym]) => h('option', { value: v, 'data-sym': sym }, t)));
   look.value = theme();
   const u = session.user;
   shell = { nav, main };
@@ -134,14 +145,14 @@ function frame() {
     h('aside', {}, h('div', { class: 'brand' }, h('img', { src: 'icon.svg', alt: '' }), h('div', {}, h('strong', {}, session.info.ServerName), h('small', {}, 'Verwaltung'))),
       h('button', { type: 'button', class: 'find', onclick: palette }, icon('search'), h('span', {}, 'Suchen'), h('kbd', {}, /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Strg K')), nav,
       h('div', { class: 'aside-foot' }, h('a', { href: href('web/'), class: 'plain' }, icon('out'), h('span', {}, 'Zur Mediathek')), h('label', { class: 'plain' }, icon('sun'), look),
-        h('div', { class: 'me' }, avatar(u), h('span', {}, u.Name), button('', async () => { if (await leave()) { await signOut(); login(); } }, { sym: 'exit', title: session.borrowed ? 'Anderes Konto' : 'Abmelden', kind: 'ghost', small: true })))),
+        h('div', { class: 'me' }, avatar(u), h('span', { title: u.Name }, label(u)), button('', async () => { if (await leave()) { await signOut(); login(); } }, { sym: 'exit', title: session.borrowed ? 'Anderes Konto' : 'Abmelden', kind: 'ghost', small: true })))),
     h('div', { class: 'scrim', onclick: () => document.body.classList.remove('menu-open') }),
     h('div', { class: 'body' }, h('header', { class: 'topbar' }, button('', () => document.body.classList.toggle('menu-open'), { sym: 'menu', title: 'Menü', kind: 'ghost' }), h('strong', {}, session.info.ServerName), button('', palette, { sym: 'search', title: 'Suchen', kind: 'ghost' })), main));
 }
 
 function login(note) {
   current?.abort.abort();
-  current = shell = null;
+  current = shell = shown = null;
   document.title = 'Anmelden · Verwaltung';
   const name = h('input', { type: 'text', autocomplete: 'username', required: true, autofocus: true }), password = h('input', { type: 'password', autocomplete: 'current-password' });
   const send = button('Anmelden', null, { kind: 'primary', type: 'submit' });
@@ -205,6 +216,9 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   go(u.href).catch(failed);
 });
+
+installSelects();
+addEventListener('resize', () => { for (const n of document.querySelectorAll('aside nav, .tabs, .subnav')) glide(n, n.className || 'menu'); });
 
 (async function boot() {
   try { await start(); } catch (e) {

@@ -252,15 +252,15 @@ func (s *SSO) idpSlot(ctx context.Context) (release func(), err error) {
 }
 
 func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath bool) {
-	manage, _ := strconv.ParseBool(r.URL.Query().Get("manage"))
+	target := targetOf(r.URL.Query())
 	c, err := s.provider(name)
 	if err != nil {
-		s.fail(w, r, "", manage, err)
+		s.fail(w, r, "", target, err)
 		return
 	}
-	l := login{provider: name, nonce: randomToken(), verifier: oauth2.GenerateVerifier(), newPath: newPath, manage: manage}
+	l := login{provider: name, nonce: randomToken(), verifier: oauth2.GenerateVerifier(), newPath: newPath, target: target}
 	if l.linking, _ = strconv.ParseBool(r.URL.Query().Get("isLinking")); l.linking {
-		l.newPath, l.manage = c.NewPath, false // so ist die Adresse beim Anbieter eingetragen
+		l.newPath, l.target = c.NewPath, targetWeb // so ist die Adresse beim Anbieter eingetragen
 	}
 	scheme, host := s.Origin(r)
 	short := "r"
@@ -271,13 +271,13 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 
 	release, err := s.idpSlot(r.Context())
 	if err != nil {
-		s.fail(w, r, name, l.manage, err)
+		s.fail(w, r, name, l.target, err)
 		return
 	}
 	defer release()
 	p, err := s.discover(r.Context(), c)
 	if err != nil {
-		s.fail(w, r, name, l.manage, err)
+		s.fail(w, r, name, l.target, err)
 		return
 	}
 	id, hash, ok := s.browser(r, c.scheme(scheme))
@@ -287,9 +287,9 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 	}
 	l.browser = hash
 	state := randomToken()
-	target, err := s.authURL(r.Context(), c, p, l, state)
+	to, err := s.authURL(r.Context(), c, p, l, state)
 	if err != nil {
-		s.fail(w, r, name, l.manage, err)
+		s.fail(w, r, name, l.target, err)
 		return
 	}
 	s.logins.put(state, ownerOf(s.ClientIP(r)), l, s.now())
@@ -297,19 +297,23 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 		Name: s.browserCookie(c.scheme(scheme)), Value: id, Path: "/", MaxAge: int((loginLifetime + grantLifetime).Seconds()),
 		Secure: c.scheme(scheme) == "https", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	w.Header().Set("Location", target)
+	w.Header().Set("Location", to)
 	w.WriteHeader(http.StatusFound)
 }
 
 func (s *SSO) redirect(w http.ResponseWriter, r *http.Request, name string) {
 	g, err := s.finish(r, name)
 	if err != nil {
-		s.fail(w, r, name, g != nil && g.manage, err)
+		target := targetWeb
+		if g != nil {
+			target = g.target
+		}
+		s.fail(w, r, name, target, err)
 		return
 	}
 	code := randomToken()
 	s.grants.put(code, ownerOf(s.ClientIP(r)), *g, s.now())
-	s.page(w, r, http.StatusOK, pageData{Code: code, Provider: name, Linking: g.linking, Manage: g.manage, Username: g.username})
+	s.page(w, r, http.StatusOK, pageData{Code: code, Provider: name, Linking: g.linking, Target: g.target, Username: g.username})
 }
 
 // finish prüft die Rückkehr vom Anbieter. Auch bei einem Fehler steht im Ergebnis, soweit bekannt, welche Anmeldung es war.
@@ -406,11 +410,12 @@ func (s *SSO) auth(w http.ResponseWriter, r *http.Request, name string) error {
 			return err
 		}
 	}
+	takeDisplayName(ctx, users, s.Log, u, g.label)
 	s.avatar(ctx, u, g)
 	if err := users.LoginSucceeded(ctx, u.ID, true); err != nil {
 		return err
 	}
-	if g.manage { // erst jetzt, denn die Rechte hat gerade der Anbieter vergeben
+	if g.target == targetAdmin { // erst jetzt, denn die Rechte hat gerade der Anbieter vergeben
 		if u, err = users.ByID(ctx, u.ID); err != nil {
 			return err
 		}

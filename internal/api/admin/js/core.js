@@ -1,5 +1,6 @@
 // Grundlagen der Verwaltung: Elemente bauen, Schnittstelle ansprechen, Zahlen und Zeiten schreiben, Hinweise und Rückfragen.
 // Texte vom Server landen ausschließlich als Text im Dokument, nie als HTML.
+import { collapse, vanish } from './motion.js';
 
 // Festhalten, wo die Verwaltung liegt: Ein relatives <base> wanderte sonst mit jedem Seitenwechsel mit.
 const base = document.querySelector('base');
@@ -58,6 +59,7 @@ const icons = {
   out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   exit: 'M10 4H4v16h6M15 8l4 4-4 4M19 12H9',
   sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.400M17.6 17.600L19 19M5 19l1.4-1.400M17.6 6.400L19 5',
+  moon: 'M20 14.500A8.500 8.500 0 019.500 4a8.500 8.500 0 1010.500 10.500z',
   power: 'M12 3v9M6.5 6.500a8 8 0 1011 0',
   download: 'M12 4v11M7 11l5 5 5-5M4 20h16',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
@@ -241,9 +243,9 @@ export function toast(text, kind = 'good') {
   // Über offenen Dialogen liegt nur, was selbst in der obersten Ebene ist.
   if (box.showPopover) { box.popover = 'manual'; if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }
   const t = h('div', { class: 'toast ' + kind }, icon(kind === 'good' ? 'check' : 'warn'), h('span', {}, text),
-    h('button', { class: 'ghost small', 'aria-label': 'Schließen', onclick: () => t.remove() }, icon('close')));
+    h('button', { class: 'ghost small', 'aria-label': 'Schließen', onclick: () => collapse(t) }, icon('close')));
   box.append(t);
-  setTimeout(() => t.remove(), kind === 'good' ? 4000 : 9000);
+  setTimeout(() => collapse(t), kind === 'good' ? 4000 : 9000);
 }
 
 export const failed = (e) => { if (e?.name !== 'AbortError') { toast(e?.message || 'Das hat nicht geklappt.', 'bad'); if (!(e instanceof ApiError)) console.error(e); } };
@@ -270,7 +272,7 @@ export function dialog({ title, body, actions, wide }) {
       h('div', { class: 'dialog-body' }, body(close)),
       h('footer', {}, actions(close)));
     d.append(form);
-    d.addEventListener('close', () => { d.remove(); resolve(value); });
+    d.addEventListener('close', () => { vanish(d); resolve(value); });
     document.body.append(d);
     d.showModal();
   });
@@ -504,6 +506,9 @@ export function picture(src, sym, cls = 'poster') {
   }
   return box;
 }
+
+// Unter welchem Namen ein Benutzer erscheint: dem aus LDAP oder SSO, sonst dem zum Anmelden.
+export const label = (u) => u?.DisplayName || u?.Name || '';
 
 export const poster = (id, sym, cls) => picture(id && !/^0+$/.test(id) ? href(`Items/${id}/Images/Primary`, { maxHeight: 180, quality: 90 }) : null, sym, cls);
 export const avatar = (u) => picture(u.PrimaryImageTag ? href('UserImage', { userId: u.Id, tag: u.PrimaryImageTag, maxHeight: 96 }) : null, 'users', 'avatar');

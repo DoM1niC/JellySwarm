@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5"
 	"crypto/tls"
@@ -434,7 +435,7 @@ func (l *LDAP) Authenticate(ctx context.Context, name, password string) (*User, 
 	if password == "" {
 		return nil, ErrInvalidCredentials
 	}
-	entry, err := l.findUser(ctx, c, name)
+	entry, err := l.findUser(ctx, c, name, nameAttributes...)
 	if err != nil {
 		return nil, err
 	}
@@ -450,6 +451,9 @@ func (l *LDAP) Authenticate(ctx context.Context, name, password string) (*User, 
 		return nil, err
 	}
 	u, created, err := l.account(ctx, uid, username, admin)
+	if u != nil && err == nil {
+		takeDisplayName(ctx, l.users, l.log, u, entryName(entry, username))
+	}
 	if err != nil || !created || !c.EnableLdapProfileImageSync {
 		return u, err
 	}
@@ -660,6 +664,57 @@ func (l *LDAP) image(ctx context.Context, c *LDAPConfig, raw []byte) (Image, err
 		return l.fetchURL(ctx, string(raw))
 	}
 	return Image{}, fmt.Errorf("%w: Bildformat %q", ErrDirectoryConfig, format)
+}
+
+// nameAttributes sind die üblichen Attribute für den vollen Namen (inetOrgPerson, Active Directory).
+var nameAttributes = []string{"displayName", "givenName", "sn"}
+
+func entryName(e *ldap.Entry, username string) string {
+	return displayName(username, e.GetEqualFoldAttributeValue("displayName"), e.GetEqualFoldAttributeValue("givenName"), e.GetEqualFoldAttributeValue("sn"))
+}
+
+// SyncNames übernimmt die Anzeigenamen aller Konten, die LDAP gehören, auch wenn sie sich länger nicht angemeldet haben.
+func (l *LDAP) SyncNames(ctx context.Context, progress func(percent float64)) error {
+	if !l.Enabled() {
+		return nil
+	}
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	all, err := l.users.All(ctx)
+	if err != nil {
+		return err
+	}
+	uids := map[dto.ID]string{}
+	for _, x := range c.LdapUsers {
+		uids[x.LinkedJellyfinUserId] = x.LdapUid
+	}
+	for i, u := range all {
+		if progress != nil {
+			progress(100 * float64(i) / float64(len(all)))
+		}
+		if !strings.EqualFold(u.AuthProviderID, LDAPProviderID) {
+			continue
+		}
+		entry, err := l.findUser(ctx, c, cmp.Or(uids[u.ID], u.Name), nameAttributes...)
+		if err != nil {
+			if ctx.Err() != nil || isDirectoryError(err) {
+				return err
+			}
+			l.log.Debug("Kein Anzeigename aus LDAP", "nutzer", u.Name, "err", err)
+			continue
+		}
+		// Nur der eigene Eintrag: Über Suchattribute wie mail oder displayName träfe man sonst auf fremde.
+		if !strings.EqualFold(entry.GetEqualFoldAttributeValue(c.LdapUidAttribute), uids[u.ID]) && !strings.EqualFold(entry.GetEqualFoldAttributeValue(c.LdapUsernameAttribute), u.Name) {
+			continue
+		}
+		takeDisplayName(ctx, l.users, l.log, u, entryName(entry, u.Name))
+	}
+	if progress != nil {
+		progress(100)
+	}
+	return nil
 }
 
 // SyncImages gleicht die Profilbilder mit dem Verzeichnis ab (Aufgabe „LdapProfileImageSync“, im Plugin alle 24 Stunden).

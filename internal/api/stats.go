@@ -56,6 +56,11 @@ type historyDto struct {
 	Source                                  string
 }
 
+func historyOf(p *store.Playback, user string) historyDto {
+	return historyDto{p.ID, p.UserID, p.ItemID, p.SeriesID, user, p.Name, p.SeriesName, p.Kind, p.Season, p.Episode, p.Client, p.Device, p.Method, p.Detail,
+		p.Started, p.Ended, p.Seconds, p.StartTicks, p.PositionTicks, p.RunTimeTicks, p.Completed, p.Source}
+}
+
 // streams zählt laufende Wiedergaben.
 func (s *Server) streams() (all, transcoding int) {
 	l, err := s.Sessions.Sessions(context.Background(), session.Filter{})
@@ -204,8 +209,7 @@ func (s *Server) registerStats() {
 			TotalRecordCount int
 		}{dto.List[historyDto]{}, total}
 		for _, p := range l {
-			r.Items = append(r.Items, historyDto{p.ID, p.UserID, p.ItemID, p.SeriesID, names[p.UserID], p.Name, p.SeriesName, p.Kind, p.Season, p.Episode, p.Client, p.Device, p.Method, p.Detail,
-				p.Started, p.Ended, p.Seconds, p.StartTicks, p.PositionTicks, p.RunTimeTicks, p.Completed, p.Source})
+			r.Items = append(r.Items, historyOf(p, names[p.UserID]))
 		}
 		return c.JSON(r)
 	}))

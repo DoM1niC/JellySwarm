@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ const (
 type User struct {
 	ID                                      dto.ID
 	Name                                    string
+	DisplayName                             string
 	Password                                string // Hash; leer = kein Passwort (NULL)
 	AuthProviderID, PasswordResetProviderID string
 	IsAdmin, IsDisabled, HasImage           bool
@@ -58,6 +60,10 @@ type Users interface {
 	ByName(ctx context.Context, name string) (*User, error)
 	Create(ctx context.Context, u NewUser) (*User, error)
 	Rename(ctx context.Context, id dto.ID, name string) error
+	// All liefert alle Nutzer.
+	All(ctx context.Context) ([]*User, error)
+	// SetDisplayName übernimmt den Anzeigenamen von LDAP oder SSO; einen von Hand gesetzten lässt es stehen.
+	SetDisplayName(ctx context.Context, id dto.ID, name string) error
 	// SavePassword speichert den Hash; leer = NULL.
 	SavePassword(ctx context.Context, id dto.ID, hash string) error
 	SetAuthProvider(ctx context.Context, id dto.ID, providerID string) error
@@ -84,6 +90,36 @@ type Caller struct {
 
 // CallerFunc bestimmt den Absender aus dem Token; ohne gültiges Token ein Fehler.
 type CallerFunc func(r *http.Request) (Caller, error)
+
+// displayName macht aus Angaben eines Verzeichnisses einen Anzeigenamen; leer, wenn er nichts über username hinaus sagt.
+func displayName(username, full, given, family string) string {
+	name := full
+	if name = strings.TrimSpace(name); name == "" || strings.EqualFold(name, username) {
+		if n := strings.TrimSpace(given + " " + family); n != "" {
+			name = n
+		}
+	}
+	name = strings.Join(strings.FieldsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }), " ")
+	if r := []rune(name); len(r) > 100 {
+		name = strings.TrimSpace(string(r[:100]))
+	}
+	if name == username {
+		return ""
+	}
+	return name
+}
+
+// takeDisplayName speichert einen Anzeigenamen, wenn er neu ist. Fehlt er im Verzeichnis, bleibt der bisherige.
+func takeDisplayName(ctx context.Context, users Users, log *slog.Logger, u *User, name string) {
+	if name == "" || name == u.DisplayName {
+		return
+	}
+	if err := users.SetDisplayName(ctx, u.ID, name); err != nil {
+		log.Warn("Anzeigename nicht übernommen", "nutzer", u.Name, "err", err)
+		return
+	}
+	u.DisplayName = name
+}
 
 // ValidUsername entspricht ThrowIfInvalidUsername: Wortzeichen, Leerzeichen und - ' . _ @ +, außen kein Leerraum.
 func ValidUsername(name string) bool {

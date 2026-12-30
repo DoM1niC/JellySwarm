@@ -82,6 +82,10 @@ func (s *Server) authTasks() []tasks.Task {
 		Key: "LdapProfileImageSync", Class: "Jellyfin.Plugin.LDAP_Auth.LdapProfileImageSyncTask", Category: "Application",
 		Name: "LDAP - Synchronize profile images", Description: "Synchronizes user profile images from LDAP.",
 		Triggers: []dto.TaskTriggerInfo{tasks.Every(24 * time.Hour)}, Run: s.LDAP.SyncImages,
+	}, {
+		Key: "InstantLdapNames", Class: "Instant.Ldap.NamesTask", Category: "Application",
+		Name: "Anzeigenamen aus LDAP übernehmen", Description: "Liest die vollen Namen aller LDAP-Konten, auch wenn sich jemand länger nicht angemeldet hat.",
+		Triggers: []dto.TaskTriggerInfo{tasks.Startup(), tasks.Every(24 * time.Hour)}, Run: s.LDAP.SyncNames,
 	}}
 }
 

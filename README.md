@@ -13,6 +13,7 @@ mit denselben Daten jederzeit wieder übernehmen. [So geht der Wechsel.](MIGRATI
   dort ebenfalls JellySwarm läuft; die Gegenseite gibt dann eine Karte aus, die nur für einen Titel und zwölf Stunden gilt.
 - **Beliebig viele Server mit einem Schlüssel verbinden**, siehe unten.
 - **Verwaltung und Statistik unter `/admin`**, siehe unten.
+- **Anzeigenamen aus LDAP und SSO:** Benutzer erscheinen mit vollem Namen (`displayName` bzw. `name`), angemeldet wird sich weiter mit dem Benutzernamen. Unter `/admin/users` lässt sich der Name ändern.
 - **PostgreSQL** statt SQLite, siehe unten.
 
 ## Verwaltung und Statistik
@@ -24,6 +25,9 @@ Alle Listen lassen sich durchsuchen, filtern, sortieren und seitenweise blätter
   mit Grund, nie Gesehenes und CSV zum Mitnehmen.
 - **Alle Einstellungen des Servers,** die etwas bewirken: Benutzer und Rechte, Bibliotheken und Anbieter, Umwandlung, Netzwerk, LDAP, SSO, verbundene Server, Aufgaben, Protokolle,
   API-Schlüssel, Sicherungen, Neustart. Strg+K sucht darin.
+
+Auch ohne Verwaltungsrecht gibt es für jeden Angemeldeten: die eigene Statistik (`/Instant/Me/Stats`, `/Instant/Me/History`), was neu dazugekommen ist und wie viel (`/Instant/News`,
+`/Instant/News/Items`) und was auf dem Server gerade beliebt ist, ohne Namen und Zahlen (`/Instant/Popular`). Jeder sieht nur Titel, die er öffnen darf.
 
 Als zu Ende gesehen gilt ein Titel, wenn er bis zur Marke unter Einstellungen → Wiedergabe → „Gesehen ab“ lief und mindestens 40 % davon wirklich abgespielt wurden; Vorspulen reicht also nicht.
 Beim ersten Start werden frühere Wiedergaben aus dem Plugin „Playback Reporting“ und dem Aktivitätsprotokoll übernommen. Die Aufzeichnung lässt sich abschalten, je Benutzer auslassen,

@@ -226,7 +226,7 @@ func (s *Server) outside(pfad string) bool {
 	if strings.HasPrefix(p, "/web/configurationpage") {
 		return false
 	}
-	return p == "/" || p == "/web" || strings.HasPrefix(p, "/web/") || p == "/admin" || strings.HasPrefix(p, "/admin/") || strings.HasPrefix(p, "/sso/") || strings.HasPrefix(p, "/ldap/") || p == "/robots.txt" || p == "/favicon.ico" || strings.HasPrefix(p, "/api-docs")
+	return p == "/" || p == "/web" || strings.HasPrefix(p, "/web/") || p == "/admin" || strings.HasPrefix(p, "/admin/") || p == "/app" || strings.HasPrefix(p, "/app/") || strings.HasPrefix(p, "/sso/") || strings.HasPrefix(p, "/ldap/") || p == "/robots.txt" || p == "/favicon.ico" || strings.HasPrefix(p, "/api-docs")
 }
 
 func (s *Server) dispatch(c *Ctx, pfad string) {

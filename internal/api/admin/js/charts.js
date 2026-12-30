@@ -96,7 +96,7 @@ export function columns(label, data, sets, kind, { height = 240, note } = {}) {
         if (v <= 0) return null;
         const bottom = y(sum) - (sum > 0 ? 2 : 0), top = y(sum += v);
         const hh = Math.max(1, bottom - top);
-        return svg('path', { d: bar(x(i), bottom - hh, width, hh, k === last ? 4 : 0), style: { fill: sets[k].color } });
+        return svg('path', { class: 'column', d: bar(x(i), bottom - hh, width, hh, k === last ? 4 : 0), style: { fill: sets[k].color } });
       });
     });
     const e = svg('svg', { width: w, height, role: 'img', 'aria-label': label, tabindex: 0 }, mark, lines, bars,

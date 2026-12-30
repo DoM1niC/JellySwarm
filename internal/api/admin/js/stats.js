@@ -1,5 +1,6 @@
 // Wiedergabestatistik: Überblick, Titel, Benutzer, Verlauf und was nie jemand gesehen hat.
-import { api, ask, avatar, badge, button, card, choose, empty, fmt, h, href, icon, listing, poster, save, segment, table, toast, zone } from './core.js';
+import { api, ask, avatar, badge, button, card, choose, empty, fmt, h, href, icon, label, listing, poster, save, segment, table, toast, zone } from './core.js';
+import { appear } from './motion.js';
 import { chartCard, columns, heat, methodName, ranks, series, shares } from './charts.js';
 
 const kinds = { Movie: 'film', Series: 'tv', Episode: 'tv', Audio: 'music', MusicAlbum: 'music', MusicVideo: 'music', AudioBook: 'music' };
@@ -31,7 +32,7 @@ function filters(ctx, { kind = true, user = true } = {}, users) {
     history.replaceState(null, '', u);
     changed();
   };
-  const who = user && choose('Benutzer', [['', 'Alle Benutzer'], ...users.map((u) => [u.Id, u.Name])], state.userId, (v) => set('userId', v));
+  const who = user && choose('Benutzer', [['', 'Alle Benutzer'], ...users.map((u) => [u.Id, label(u)])], state.userId, (v) => set('userId', v));
   if (who) state.userId = who.value;
   const period = segment('Zeitraum', spans, state.days, (v) => set('days', v));
   const parts = [period, kind && segment('Art', [['', 'Alles'], ['movies', 'Filme'], ['series', 'Serien'], ['music', 'Musik']], state.kind, (v) => set('kind', v)), who];
@@ -47,7 +48,8 @@ function view(ctx, load) {
     box.style.opacity = box.childElementCount ? '.55' : '';
     try {
       const e = await load();
-      if (mine === turn) box.replaceChildren(e);
+      const first = !box.childElementCount;
+      if (mine === turn) { box.replaceChildren(e); if (first) appear(box); }
     } catch (e) {
       if (e.name !== 'AbortError' && mine === turn) box.replaceChildren(empty('Das ließ sich nicht laden.', e.message, button('Noch einmal', run)));
     }
@@ -159,7 +161,7 @@ async function historyView(ctx, query, { user = true, title = true, users, none 
   const clients = await api.get('Instant/Stats/Clients', null, ctx.signal);
   const l = listing(ctx, {
     search: title && 'Titel suchen', none: empty('Nichts gefunden', none), sorts: [['date']], ...more,
-    filters: [users && { key: 'userId', name: 'Benutzer', options: [['', 'Alle Benutzer'], ...users.map((u) => [u.Id, u.Name])] }, { key: 'outcome', name: 'Stand', options: outcomes },
+    filters: [users && { key: 'userId', name: 'Benutzer', options: [['', 'Alle Benutzer'], ...users.map((u) => [u.Id, label(u)])] }, { key: 'outcome', name: 'Stand', options: outcomes },
       { key: 'method', name: 'Weg', options: [['', 'Alle Wege'], ...['DirectPlay', 'DirectStream', 'Transcode'].map((m) => [m, methodName(m)])] },
       clients.length > 1 && { key: 'client', name: 'Programm', options: [['', 'Alle Programme'], ...clients.map((c) => [c, c])] }],
     load: (q) => api.get('Instant/Stats/History', { ...q, ...query(), ...(users ? { userId: q.userId } : {}) }, ctx.signal),

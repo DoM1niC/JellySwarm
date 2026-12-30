@@ -64,7 +64,7 @@ func (s *Server) registerRemote() {
 		return c.JSON(struct {
 			Version  string
 			Features []string
-		}{Version, []string{"tickets", "pair"}})
+		}{Version, []string{"tickets", "pair", "app", "news", "me", "popular"}})
 	})
 	if s.Remote == nil {
 		return

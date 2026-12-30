@@ -1,5 +1,6 @@
 // Übersicht: was gerade läuft, wie es dem Rechner geht und was zuletzt geschah.
 import { api, ask, badge, button, card, empty, enter, fmt, h, href, icon, picture, poll, toast, zone } from './core.js';
+import { morph } from './motion.js';
 import { chartCard, columns, lines, methodName, series } from './charts.js';
 
 const plays = (s) => s.NowPlayingItem;
@@ -11,7 +12,7 @@ function live(s, refresh) {
   const id = i.SeriesId ?? i.Id;
   const send = (path, body) => api.post(`Sessions/${s.Id}/${path}`, body);
   const why = t?.TranscodeReasons?.length ? 'Grund: ' + t.TranscodeReasons.join(', ') : null;
-  return h('article', {}, picture(href(`Items/${id}/Images/Primary`, { maxHeight: 280, quality: 90 }), kind[i.Type] ?? 'film', 'poster big'),
+  return h('article', { 'data-key': s.Id + i.Id + (p.IsPaused ? 1 : 0) }, picture(href(`Items/${id}/Images/Primary`, { maxHeight: 280, quality: 90 }), kind[i.Type] ?? 'film', 'poster big'),
     h('div', {}, h('strong', { title: i.SeriesName ?? i.Name }, i.SeriesName ?? i.Name),
       h('small', {}, i.SeriesName ? `S${i.ParentIndexNumber ?? '?'} F${i.IndexNumber ?? '?'} · ${i.Name}` : [i.ProductionYear, i.Album].filter(Boolean).join(' · ') || ' '),
       h('div', { class: 'meter', role: 'img', 'aria-label': fmt.pct(Math.round(share)) }, h('i', { style: { width: share + '%' } })),
@@ -62,7 +63,7 @@ export default async function (ctx) {
 
   const drawTiles = () => {
     const s = status.Samples.at(-1), running = sessions.filter(plays), today = week.Buckets.at(-1);
-    tiles.replaceChildren(
+    morph(tiles,
       tile('Läuft gerade', fmt.num(running.length), running.length ? fmt.count(running.filter((x) => x.PlayState?.PlayMethod === 'Transcode').length, 'Umwandlung', 'Umwandlungen') : 'niemand schaut'),
       tile('Heute gesehen', fmt.short(today.Movies + today.Episodes + today.Music + today.Other), fmt.count(today.Plays, 'Wiedergabe', 'Wiedergaben')),
       tile('Prozessor', s ? fmt.pct(Math.round(s.Cpu)) : '–', s ? `davon dieser Server ${fmt.pct(Math.round(s.OwnCpu))}` : 'wird gemessen'),
@@ -80,7 +81,7 @@ export default async function (ctx) {
   const refresh = async () => {
     sessions = await api.get('Sessions', { activeWithinSeconds: 960 }, ctx.signal);
     const running = sessions.filter(plays);
-    if (!now.contains(document.activeElement) || !now.querySelector('.busy')) now.replaceChildren(running.length ? h('div', { class: 'live' }, running.map((s) => live(s, refresh))) :
+    if (!now.contains(document.activeElement) || !now.querySelector('.busy')) morph(now, running.length ? h('div', { class: 'live' }, running.map((s) => live(s, refresh))) :
       empty('Gerade läuft nichts', sessions.length ? `${fmt.count(sessions.length, 'Gerät ist', 'Geräte sind')} verbunden.` : null));
     if (status) drawTiles();
   };
@@ -92,9 +93,9 @@ export default async function (ctx) {
   const slower = async () => {
     const [t, a] = await Promise.all([api.get('ScheduledTasks', { isHidden: false }, ctx.signal), api.get('System/ActivityLog/Entries', { limit: 8 }, ctx.signal)]);
     const busy = t.filter((x) => x.State !== 'Idle'), bad = t.filter((x) => x.LastExecutionResult?.Status === 'Failed');
-    tasks.replaceChildren(busy.length || bad.length ? h('ul', { class: 'rows' }, busy.map((x) => h('li', {}, h('div', {}, x.Name, h('div', { class: 'meter', style: { 'margin-top': '.35rem' } }, h('i', { style: { width: (x.CurrentProgressPercentage ?? 0) + '%' } }))), h('span', { class: 'num' }, fmt.pct(Math.round(x.CurrentProgressPercentage ?? 0))))),
+    morph(tasks, busy.length || bad.length ? h('ul', { class: 'rows' }, busy.map((x) => h('li', {}, h('div', {}, x.Name, h('div', { class: 'meter', style: { 'margin-top': '.35rem' } }, h('i', { style: { width: (x.CurrentProgressPercentage ?? 0) + '%' } }))), h('span', { class: 'num' }, fmt.pct(Math.round(x.CurrentProgressPercentage ?? 0))))),
       bad.map((x) => h('li', {}, h('div', {}, x.Name, h('small', {}, x.LastExecutionResult.ErrorMessage || fmt.ago(x.LastExecutionResult.EndTimeUtc))), badge('Fehler', 'bad', 'warn')))) : h('p', { class: 'muted' }, 'Es läuft keine, und die letzten Läufe waren erfolgreich.'));
-    log.replaceChildren(h('ul', { class: 'rows' }, a.Items.map((x) => h('li', {}, h('div', {}, x.Name, h('small', {}, fmt.ago(x.Date))), x.Severity !== 'Information' && badge(x.Severity === 'Error' ? 'Fehler' : 'Hinweis', x.Severity === 'Error' ? 'bad' : 'warn', 'warn')))));
+    morph(log, h('ul', { class: 'rows' }, a.Items.map((x) => h('li', {}, h('div', {}, x.Name, h('small', {}, fmt.ago(x.Date))), x.Severity !== 'Information' && badge(x.Severity === 'Error' ? 'Fehler' : 'Hinweis', x.Severity === 'Error' ? 'bad' : 'warn', 'warn')))));
   };
   const day = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'numeric' }), long = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   const sets = ['Movies', 'Episodes', 'Music', 'Other'].filter((k, i) => i < 2 || week.Buckets.some((b) => b[k]));

@@ -58,6 +58,20 @@ func TestPairStore(t *testing.T) {
 
 	u := NewUser("Server " + dto.NewID().String())
 	must(s.AddUser(ctx, u))
+	for _, x := range []struct {
+		name   string
+		manual bool
+		want   string
+	}{{"Aus LDAP", false, "Aus LDAP"}, {"Neu aus LDAP", false, "Neu aus LDAP"}, {"Von Hand", true, "Von Hand"}, {"Aus LDAP", false, "Von Hand"}, {"", true, u.Name}, {"Aus LDAP", false, "Aus LDAP"}} {
+		must(s.SetDisplayName(ctx, u.ID, x.name, x.manual))
+		if got, err := s.User(ctx, u.ID); err != nil || got.Label() != x.want {
+			t.Errorf("Anzeigename %+v: %q %v", x, got.Label(), err)
+		}
+	}
+	f := NewQuery(nil)
+	if _, err := s.Added(ctx, f); err != nil {
+		t.Error(err)
+	}
 	must(s.SavePeer(ctx, &Peer{ServerID: "a", UserID: u.ID, Name: "A", Group: true, Created: dto.Now()}))
 	must(s.SavePeer(ctx, &Peer{ServerID: "ohne", UserID: dto.NewID(), Created: dto.Now()})) // Konto gelöscht
 	must(s.SavePeer(ctx, &Peer{ServerID: "a", UserID: u.ID, Name: "A2", Shared: Shared{All: true, Folders: lib}, Created: dto.Now()}))

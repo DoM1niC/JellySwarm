@@ -498,3 +498,36 @@ func TestLDAPUserFilter(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestLDAPNames(t *testing.T) {
+	t.Parallel()
+	s := newLDAPServer(t, nil, false, user("Max", member, "displayname", " Max\n Mustermann "), user("Eva", member, "givenname", "Eva", "sn", "Beispiel"), user("Udo", member), user("Neu", member, "displayname", "Neu Hier"))
+	neu, local := dto.NewID(), dto.NewID()
+	users := newUsers(User{ID: neu, Name: "Neu", AuthProviderID: LDAPProviderID}, User{ID: local, Name: "Udo2", AuthProviderID: DefaultProviderID})
+	svc, l := setup(t, s, users, nil)
+	for name, want := range map[string]string{"Max": "Max Mustermann", "Eva": "Eva Beispiel", "Udo": ""} {
+		if must(svc.Authenticate(t.Context(), name, "pw-"+name, lan)); users.get(t, name).DisplayName != want {
+			t.Errorf("%s: %q", name, users.get(t, name).DisplayName)
+		}
+	}
+	s.set(func(s *fakeLDAP) { s.entries[0].attrs["displayname"] = []string{"Max Neumann"} })
+	check(t, l.SyncNames(t.Context(), nil))
+	for name, want := range map[string]string{"Max": "Max Neumann", "Eva": "Eva Beispiel", "Udo": "", "Neu": "Neu Hier", "Udo2": ""} {
+		if got := users.get(t, name).DisplayName; got != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	s.ln.Close()
+	s.dropAll()
+	wantErr(t, l.SyncNames(t.Context(), nil), ErrDirectoryUnavailable)
+}
+
+func TestDisplayName(t *testing.T) {
+	t.Parallel()
+	for _, x := range [][5]string{{"max", "Max M.", "", "", "Max M."}, {"max", "max", "", "", ""}, {"max", " ", "Max", "Mustermann", "Max Mustermann"}, {"max", "", "Max", "", "Max"}, {"max", "", "", "", ""},
+		{"max", "a\x00b\u202e c", "", "", "a b c"}, {"max", strings.Repeat("ä", 300), "", "", strings.Repeat("ä", 100)}} {
+		if got := displayName(x[0], x[1], x[2], x[3]); got != x[4] {
+			t.Errorf("%q: %q", x, got)
+		}
+	}
+}

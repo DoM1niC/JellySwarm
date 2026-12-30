@@ -863,10 +863,12 @@ func TestAuthHandler(t *testing.T) {
 	}
 
 	l := e.authTasks()
-	if len(l) != 1 || l[0].Key != "LdapProfileImageSync" || dto.MD5ID(l[0].Class) != dto.MD5ID("Jellyfin.Plugin.LDAP_Auth.LdapProfileImageSyncTask") || *l[0].Triggers[0].IntervalTicks != dto.Ticks(24*time.Hour) {
+	if len(l) != 2 || l[0].Key != "LdapProfileImageSync" || dto.MD5ID(l[0].Class) != dto.MD5ID("Jellyfin.Plugin.LDAP_Auth.LdapProfileImageSyncTask") || *l[0].Triggers[0].IntervalTicks != dto.Ticks(24*time.Hour) {
 		t.Errorf("%+v", l)
 	}
-	if err := l[0].Run(t.Context(), func(float64) {}); err != nil {
-		t.Error(err)
+	for _, x := range l {
+		if err := x.Run(t.Context(), func(float64) {}); err != nil {
+			t.Error(x.Key, err)
+		}
 	}
 }

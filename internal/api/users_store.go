@@ -37,7 +37,7 @@ func authUser(u *store.User) *auth.User {
 		return nil
 	}
 	p := &u.Policy
-	a := &auth.User{ID: u.ID, Name: u.Name, Password: u.Password, AuthProviderID: p.AuthenticationProviderId, PasswordResetProviderID: p.PasswordResetProviderId,
+	a := &auth.User{ID: u.ID, Name: u.Name, DisplayName: u.DisplayName, Password: u.Password, AuthProviderID: p.AuthenticationProviderId, PasswordResetProviderID: p.PasswordResetProviderId,
 		IsAdmin: p.IsAdministrator, IsDisabled: p.IsDisabled, HasImage: u.ImagePath != "", EnableRemoteAccess: p.EnableRemoteAccess,
 		InvalidLogins: p.InvalidLoginAttemptCount, Schedules: p.AccessSchedules}
 	if n := p.LoginAttemptsBeforeLockout; n >= 0 {
@@ -122,6 +122,30 @@ func (a accounts) Rename(ctx context.Context, id dto.ID, name string) error {
 		u.Name = name
 		return nil
 	})
+	if u != nil {
+		a.bus.Publish(event.UserChanged{User: u})
+	}
+	return err
+}
+
+func (a accounts) All(ctx context.Context) ([]*auth.User, error) {
+	all, err := a.store.Users(ctx)
+	l := make([]*auth.User, len(all))
+	for i, u := range all {
+		l[i] = authUser(u)
+	}
+	return l, err
+}
+
+func (a accounts) SetDisplayName(ctx context.Context, id dto.ID, name string) error {
+	return a.setDisplayName(ctx, id, name, false)
+}
+
+func (a accounts) setDisplayName(ctx context.Context, id dto.ID, name string, manual bool) error {
+	if err := a.store.SetDisplayName(ctx, id, name, manual); err != nil {
+		return err
+	}
+	u, err := a.store.User(ctx, id)
 	if u != nil {
 		a.bus.Publish(event.UserChanged{User: u})
 	}

@@ -12,4 +12,5 @@ func (s *Server) register() {
 	s.registerSystem()   // system.go: Einstellungen, Aufgaben, Protokolle, Sprachen, Live-TV
 	s.registerRemote()   // remote.go: verbundene Server
 	s.registerStats()    // stats.go: Wiedergabestatistik und Auslastung für die Verwaltung (admin.go)
+	s.registerViewer()   // viewer.go: eigene Statistik, Zugänge und Beliebtes für alle Benutzer (Oberfläche unter /app)
 }

@@ -80,6 +80,21 @@ func (m *memUsers) Rename(_ context.Context, id dto.ID, name string) error {
 	return err
 }
 
+func (m *memUsers) All(context.Context) (l []*User, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, u := range m.m {
+		c := *u
+		l = append(l, &c)
+	}
+	return l, nil
+}
+
+func (m *memUsers) SetDisplayName(_ context.Context, id dto.ID, name string) error {
+	_, err := m.with(id, func(u *User) { u.DisplayName = name })
+	return err
+}
+
 func (m *memUsers) SavePassword(_ context.Context, id dto.ID, hash string) error {
 	_, err := m.with(id, func(u *User) { u.Password = hash })
 	return err

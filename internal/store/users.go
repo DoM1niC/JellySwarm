@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -16,7 +17,8 @@ import (
 type User struct {
 	ID                 dto.ID
 	InternalID         int64
-	Name               string
+	Name               string // zum Anmelden
+	DisplayName        string // aus LDAP, SSO oder von Hand (InstantUsers); leer = keiner
 	Password           string // Hash, leer = kein Kennwort
 	MustUpdatePassword bool
 	EnableAutoLogin    bool
@@ -28,6 +30,9 @@ type User struct {
 	Config             dto.UserConfiguration
 	rowVersion         int64
 }
+
+// Label ist der Name, unter dem andere den Benutzer sehen.
+func (u *User) Label() string { return cmp.Or(u.DisplayName, u.Name) }
 
 const (
 	// DefaultAuthProvider und LDAPAuthProvider sind die Namen, unter denen das Original die Anbieter speichert.
@@ -203,6 +208,15 @@ func (s *Store) loadUsers(ctx context.Context, where string, args ...any) ([]*Us
 	}); err != nil {
 		return nil, err
 	}
+	if err := s.each(ctx, `SELECT "UserId", "DisplayName" FROM "InstantUsers" WHERE `+in, []any{arg}, func(r *sql.Rows) error {
+		var id dto.ID
+		var name string
+		err := r.Scan(&id, &name)
+		m[id].DisplayName = name
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	return l, s.each(ctx, `SELECT "UserId", "Path", "LastModified" FROM "ImageInfos" WHERE `+in, []any{arg}, func(r *sql.Rows) error {
 		var id dto.ID
 		var p string
@@ -311,6 +325,17 @@ func (s *Store) TouchUser(ctx context.Context, id dto.ID, login bool) error {
 	return err
 }
 
+// SetDisplayName speichert den Anzeigenamen. Einen von Hand eingetragenen ersetzt nur wieder jemand von Hand; leer nimmt ihn zurück.
+func (s *Store) SetDisplayName(ctx context.Context, id dto.ID, name string, manual bool) error {
+	if name == "" && manual {
+		_, err := s.DB.Exec(ctx, `DELETE FROM "InstantUsers" WHERE "UserId" = ?`, id)
+		return err
+	}
+	_, err := s.DB.Exec(ctx, `INSERT INTO "InstantUsers" ("UserId", "DisplayName", "IsManual") VALUES (?, ?, ?)
+		ON CONFLICT ("UserId") DO UPDATE SET "DisplayName" = excluded."DisplayName", "IsManual" = excluded."IsManual" WHERE excluded."IsManual" OR NOT "InstantUsers"."IsManual"`, id, name, manual)
+	return err
+}
+
 // FailedLogin zählt einen Fehlversuch und liefert den neuen Stand.
 func (s *Store) FailedLogin(ctx context.Context, id dto.ID) (int, error) {
 	var n int
@@ -326,7 +351,7 @@ func (s *Store) FailedLogin(ctx context.Context, id dto.ID) (int, error) {
 // DeleteUser entfernt einen Benutzer; Rechte, Stände und Geräte hängen per Fremdschlüssel daran.
 func (s *Store) DeleteUser(ctx context.Context, id dto.ID) error {
 	return s.DB.Tx(ctx, func(tx *db.Tx) error {
-		for _, t := range []string{"CustomItemDisplayPreferences"} {
+		for _, t := range []string{"CustomItemDisplayPreferences", "InstantUsers"} {
 			if _, err := tx.Exec(ctx, `DELETE FROM "`+t+`" WHERE "UserId" = ?`, id); err != nil {
 				return err
 			}

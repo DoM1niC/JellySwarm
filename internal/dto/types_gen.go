@@ -4764,6 +4764,8 @@ type UserDto struct {
 	PrimaryImageTag           string             `json:"PrimaryImageTag,omitzero"`
 	ServerId                  string             `json:"ServerId,omitzero"`
 	ServerName                string             `json:"ServerName,omitzero"`
+
+	DisplayName string `json:"DisplayName,omitzero"` // Name aus LDAP oder SSO; Name bleibt der zum Anmelden
 }
 
 // UserItemDataDto entspricht dem gleichnamigen Typ der Jellyfin-API.

@@ -43,7 +43,10 @@ export const pages = [
       { key: 'CorsHosts', label: 'Fremde Webseiten mit Zugriff (CORS)', help: 'Eine Adresse je Zeile, * erlaubt alle.', type: 'list', restart: true },
     ] },
   ] },
-  { id: 'branding', name: 'Aussehen', sym: 'edit', sources: { branding: { load: () => api.get('System/Configuration/branding'), save: (o) => api.post('System/Configuration/Branding', o) } }, groups: [
+  { id: 'branding', name: 'Aussehen', sym: 'edit', sources: { branding: { load: () => api.get('System/Configuration/branding'), save: (o) => api.post('System/Configuration/Branding', o) }, web: { load: () => api.get('Instant/Web'), save: (o) => api.post('Instant/Web', o) } }, groups: [
+    { title: 'Startseite', fields: [
+      { key: 'Home', src: 'web', label: 'Die Adresse des Servers öffnet', help: 'Die neue Oberfläche liegt unter /app, die gewohnte unter /web. Beide bleiben immer erreichbar.', type: 'select', options: async () => [['classic', 'Gewohnte Oberfläche'], ...((await api.get('Instant/Web')).Present ? [['app', 'Neue Oberfläche']] : [])] },
+    ] },
     { title: 'Anmeldeseite', fields: [
       { key: 'LoginDisclaimer', label: 'Hinweis auf der Anmeldeseite', help: 'Darf HTML enthalten, zum Beispiel einen Knopf für die Anmeldung mit SSO.', type: 'area', code: true },
       bool('SplashscreenEnabled', 'Startbild anzeigen', 'Collage oder eigenes Bild hinter der Anmeldung und beim Start der Apps.'),

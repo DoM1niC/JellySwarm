@@ -185,7 +185,7 @@ func (s *Service) UserNames(ctx context.Context) (map[dto.ID]string, error) {
 	l, err := s.Store.Users(ctx)
 	m := map[dto.ID]string{}
 	for _, u := range l {
-		m[u.ID] = u.Name
+		m[u.ID] = u.Label()
 	}
 	return m, err
 }

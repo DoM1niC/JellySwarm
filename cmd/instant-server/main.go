@@ -23,8 +23,8 @@ import (
 )
 
 type options struct {
-	data, config, cache, log, web, ffmpeg, published, restore string
-	noWeb                                                     bool
+	data, config, cache, log, web, app, ffmpeg, published, restore string
+	noWeb                                                          bool
 }
 
 func main() {
@@ -67,6 +67,7 @@ func parse(args []string, env func(string) (string, bool)) (o options, err error
 	str(&o.cache, "Ordner für Zwischenspeicher (JELLYFIN_CACHE_DIR)", "cachedir", "C")
 	str(&o.log, "Ordner für Protokolle (JELLYFIN_LOG_DIR)", "logdir", "l")
 	str(&o.web, "Ordner der Web-Oberfläche (JELLYFIN_WEB_DIR)", "webdir", "w")
+	str(&o.app, "Ordner der eigenen Oberfläche unter /app (INSTANT_APP_DIR)", "appdir")
 	str(&o.ffmpeg, "ffmpeg (JELLYFIN_FFMPEG)", "ffmpeg")
 	str(&o.published, "Adresse, die Clients genannt wird (JELLYFIN_PublishedServerUrl)", "published-server-url")
 	str(&o.restore, "Sicherung vor dem Start einspielen", "restore-archive")
@@ -107,12 +108,25 @@ func parse(args []string, env func(string) (string, bool)) (o options, err error
 		}
 		o.web = filepath.Join(filepath.Dir(exe), "jellyfin-web")
 	}
+	o.app = cmp.Or(o.app, get("INSTANT_APP_DIR"))
 	o.ffmpeg = cmp.Or(o.ffmpeg, get("JELLYFIN_FFMPEG"))
 	o.published = cmp.Or(o.published, get("JELLYFIN_PublishedServerUrl"))
 	if v, ok := env("JELLYFIN_hostwebclient"); ok && strings.EqualFold(v, "false") {
 		o.noWeb = true
 	}
 	return o, nil
+}
+
+// appDir ist der Ordner der eigenen Oberfläche; ohne Angabe liegt sie neben dem Programm.
+func appDir(dir string) string {
+	if dir != "" {
+		return dir
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(exe), "jellyswarm-web")
 }
 
 // withoutRestore: Eine Sicherung wird nur einmal eingespielt, nicht bei jedem Neustart.
@@ -136,8 +150,9 @@ func run(o options) (again bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	paths.App = appDir(o.app)
 	if o.noWeb {
-		paths.Web = ""
+		paths.Web, paths.App = "", ""
 	}
 	out := newLog(o.log)
 	defer out.Close()
@@ -145,7 +160,7 @@ func run(o options) (again bool, err error) {
 	_ = level.UnmarshalText([]byte(os.Getenv("INSTANT_LOG_LEVEL")))
 	log := slog.New(&handler{out: out, level: level})
 	slog.SetDefault(log)
-	log.Info("Instant Server startet", "version", api.Version, "daten", o.data, "einstellungen", o.config, "zwischenspeicher", o.cache, "protokolle", o.log, "oberfläche", paths.Web)
+	log.Info("Instant Server startet", "version", api.Version, "daten", o.data, "einstellungen", o.config, "zwischenspeicher", o.cache, "protokolle", o.log, "oberfläche", paths.Web, "app", paths.App)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -165,8 +180,9 @@ func run(o options) (again bool, err error) {
 	if paths, err = config.NewPaths(o.data, o.config, o.cache, o.log, o.web, o.ffmpeg); err != nil { // eine Sicherung bringt auch Einstellungen mit
 		return false, err
 	}
+	paths.App = appDir(o.app)
 	if o.noWeb {
-		paths.Web = ""
+		paths.Web, paths.App = "", ""
 	}
 	restart := make(chan struct{}, 1)
 	app, err := api.Build(ctx, api.Options{Paths: paths, Database: database, PublishedURL: o.published, Log: log, Shutdown: quit, Restart: func() {

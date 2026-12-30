@@ -75,7 +75,7 @@ func (s *Server) userDto(u *store.User, _ string) dto.UserDto {
 		k.CastReceiverId = apps[max(i, 0)].Id
 	}
 	p.EnableLyricManagement = false // das Original vergisst dieses Recht in der Antwort; es gilt trotzdem
-	d := dto.UserDto{Name: u.Name, Id: u.ID, ServerId: s.ID, EnableAutoLogin: dto.P(u.EnableAutoLogin), LastLoginDate: u.LastLoginDate.Ptr(), LastActivityDate: u.LastActivityDate.Ptr(),
+	d := dto.UserDto{Name: u.Name, DisplayName: u.DisplayName, Id: u.ID, ServerId: s.ID, EnableAutoLogin: dto.P(u.EnableAutoLogin), LastLoginDate: u.LastLoginDate.Ptr(), LastActivityDate: u.LastActivityDate.Ptr(),
 		HasPassword: dto.P(true), HasConfiguredPassword: dto.P(true), HasConfiguredEasyPassword: dto.P(false), Configuration: &k, Policy: &p}
 	if u.ImagePath != "" {
 		d.PrimaryImageTag = images.CacheTag(u.ImagePath, u.ImageModified)
@@ -91,7 +91,11 @@ func (s *Server) listUsers(c *Ctx, passt func(u *store.User) bool) error {
 	r := dto.List[dto.UserDto]{}
 	for _, u := range l {
 		if passt(u) {
-			r = append(r, s.userDto(u, clientIP(c)))
+			d := s.userDto(u, clientIP(c))
+			if c.User() == nil && !c.Auth.IsAPIKey {
+				d.DisplayName = "" // vor der Anmeldung erfährt niemand die vollen Namen
+			}
+			r = append(r, d)
 		}
 	}
 	return c.JSON(r)

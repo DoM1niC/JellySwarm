@@ -48,7 +48,7 @@ func (s *Server) deviceDtos(ctx context.Context, l []*store.Device) (dto.List[dt
 	}
 	namen := map[dto.ID]string{}
 	for _, u := range all {
-		namen[u.ID] = u.Name
+		namen[u.ID] = u.Label()
 	}
 	r := dto.List[dto.DeviceInfoDto]{}
 	for _, d := range l {

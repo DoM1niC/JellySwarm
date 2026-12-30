@@ -12,10 +12,24 @@ import (
 // Server, nie aus der Anfrage übernommen.
 type pageData struct {
 	Code, Provider, Username string
-	Linking, Manage          bool
+	Linking                  bool
+	Target                   string
 
 	Nonce, Lang, Base, Version, Message, Retry string
 	T                                          map[string]string
+}
+
+// Von wo die Anmeldung kommt: der Weboberfläche des Originals, der Verwaltung oder der eigenen Oberfläche unter /app.
+const targetWeb, targetAdmin, targetApp = "", "admin", "app"
+
+func targetOf(q url.Values) string {
+	if q.Get("manage") == "true" {
+		return targetAdmin
+	}
+	if q.Get("app") == "true" {
+		return targetApp
+	}
+	return targetWeb
 }
 
 var pageTexts = map[string]map[string]string{
@@ -43,7 +57,7 @@ var englishErrors = []struct {
 }
 
 // fail zeigt einen Fehler. Einzelheiten stehen nur im Log.
-func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider string, manage bool, err error) {
+func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider, target string, err error) {
 	code, text := Status(err)
 	switch {
 	case errors.Is(err, errExpired):
@@ -56,7 +70,7 @@ func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider string, mana
 		text = "Diesen Anmeldedienst gibt es nicht"
 	}
 	s.Log.Warn("SSO-Anmeldung abgelehnt", "anbieter", clip(provider), "von", s.ClientIP(r), "grund", err)
-	d := pageData{Message: text + ".", Manage: manage}
+	d := pageData{Message: text + ".", Target: target}
 	if pageLang(r) == "en" {
 		d.Message = pageTexts["en"]["failed"]
 		for _, e := range englishErrors {
@@ -68,8 +82,11 @@ func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider string, mana
 	}
 	if provider != "" {
 		d.Retry = s.BasePath + "/sso/OID/start/" + url.PathEscape(provider)
-		if manage {
+		switch target {
+		case targetAdmin:
 			d.Retry += "?manage=true"
+		case targetApp:
+			d.Retry += "?app=true"
 		}
 	}
 	s.page(w, r, code, d)
@@ -109,7 +126,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
 [hidden]{display:none}
 </style></head><body>
 <p id="message" role="status">{{if .Message}}{{.Message}}{{else}}{{.T.wait}}{{end}}</p>
-<p id="actions"{{if .Code}} hidden{{end}}>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a href="{{if .Manage}}{{.Base}}/admin/{{else}}{{.Base}}/web/#/login?sso=0{{end}}">{{.T.back}}</a></p>
+<p id="actions"{{if .Code}} hidden{{end}}>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a href="{{.Base}}{{if eq .Target "admin"}}/admin/{{else if eq .Target "app"}}/app/#/login?sso=0{{else}}/web/#/login?sso=0{{end}}">{{.T.back}}</a></p>
 {{if .Code}}<noscript>{{.T.noscript}}</noscript>
 <script nonce="{{.Nonce}}">
 (async () => {
@@ -117,7 +134,8 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
     const t = {{.T}};
     const base = {{.Base}};
     const provider = {{.Provider}};
-    const manage = {{.Manage}};
+    const target = {{.Target}};
+    const manage = target === 'admin';
     const server = location.origin + base;
     const message = document.getElementById('message');
     const fail = text => {
@@ -142,7 +160,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
     let deviceId;
     let store;
     try {
-        const key = manage ? 'instant_admin_device' : '_deviceId2';
+        const key = manage ? 'instant_admin_device' : target === 'app' ? 'js.device' : '_deviceId2';
         deviceId = localStorage.getItem(key);
         if (!deviceId) {
             deviceId = btoa([navigator.userAgent, Date.now()].join('|')).replaceAll('=', '1');
@@ -156,7 +174,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
     const plain = address => String(address || '').toLowerCase().replace(/\/+$/, '');
     const isHere = s => s && [s.ManualAddress, s.LocalAddress, s.RemoteAddress].some(a => a && plain(a) === plain(server));
 
-    const request = { deviceId, deviceName: deviceName(), appName: manage ? 'Verwaltung' : 'Jellyfin Web', appVersion: manage ? '1.0' : {{.Version}}, data: {{.Code}} };
+    const request = { deviceId, deviceName: deviceName(), appName: manage ? 'Verwaltung' : target === 'app' ? 'JellySwarm Web' : 'Jellyfin Web', appVersion: manage ? '1.0' : {{.Version}}, data: {{.Code}} };
     const post = async (path, token) => {
         const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
         if (token) {
@@ -194,6 +212,10 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
                 sessionStorage.removeItem('instant_admin_back');
                 sessionStorage.removeItem('instant_admin_other');
                 return location.replace(back.startsWith(server + '/admin/') ? back : server + '/admin/');
+            }
+            if (target === 'app') { // einmalige Übergabe, die Oberfläche legt die Anmeldung selbst ab (src/lib/session.ts dort)
+                sessionStorage.setItem('js.handover', JSON.stringify(res));
+                return location.replace(server + '/app/');
             }
             const isSame = s => s && (s.Id === res.ServerId || isHere(s));
             const old = store.Servers.find(isSame) || {};

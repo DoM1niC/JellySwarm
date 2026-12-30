@@ -130,7 +130,7 @@ func (c *OidConfig) scopes() string {
 
 // grant ist, was der Anbieter über einen Nutzer aussagt, übersetzt in Rechte.
 type grant struct {
-	username, avatar         string
+	username, avatar, label  string // label ist der Anzeigename
 	admin                    bool
 	folders                  []string
 	liveTV, liveTVManagement bool
@@ -148,9 +148,17 @@ func (c *OidConfig) evaluate(claims []claim) (g grant, ok bool) {
 		nameClaim = strings.TrimSpace(*c.DefaultUsernameClaim)
 	}
 	unverified := false
-	sub := ""
+	sub, full, given, family := "", "", "", ""
 	for _, x := range claims {
 		g.avatar = strings.ReplaceAll(g.avatar, "@{"+x.name+"}", x.value)
+		switch x.name {
+		case "name":
+			full = x.value
+		case "given_name":
+			given = x.value
+		case "family_name":
+			family = x.value
+		}
 		switch {
 		case x.value == "":
 		case x.name == nameClaim:
@@ -167,6 +175,7 @@ func (c *OidConfig) evaluate(claims []claim) (g grant, ok bool) {
 	if g.username == "" {
 		g.username = sub
 	}
+	g.label = displayName(g.username, full, given, family)
 	ok = len(c.Roles) == 0
 	for _, role := range rolesIn(c.RoleClaim, claims) {
 		ok = ok || slices.Contains(c.Roles, role)

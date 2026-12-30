@@ -29,6 +29,9 @@ var webTypes = map[string]string{
 	".woff": "application/font-woff", ".woff2": "font/woff2", ".xml": "text/xml",
 }
 
+// appPolicy: Titel verbundener Server kommen direkt von dort, daher Medien und Abfragen auch zu anderen Adressen. WebAssembly brauchen die ASS-Untertitel.
+const appPolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' data: blob: https: http: ws: wss:; media-src 'self' blob: https: http:; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+
 const (
 	maxPacked      = 16 << 20 // größere Dateien gehen ungepackt hinaus
 	maxPackedTotal = 64 << 20
@@ -50,6 +53,7 @@ type packedFile struct {
 // web beantwortet alles, was nicht zur API gehört: Web-Oberfläche, Startseite, Anmeldung über SSO und LDAP und die Schnittstellenbeschreibung.
 func (s *Server) web() http.Handler {
 	client := &webClient{dir: s.Config.Web, packed: map[string]packedFile{}}
+	app := &webClient{dir: s.Config.App, packed: map[string]packedFile{}}
 	spec := sync.OnceValue(func() []byte { return pack(openapi.JSON) })
 	login := http.NotFoundHandler()
 	if s.SSO != nil && s.LDAP != nil {
@@ -68,7 +72,25 @@ func (s *Server) web() http.Handler {
 		// Ziele sind wie im Original relativ, so stimmen sie auch hinter einem Proxy, der einen Vorsatz entfernt.
 		switch {
 		case p == "/":
-			redirect(w, http.StatusFound, "web/")
+			if s.appAtHome(r.Context()) {
+				redirect(w, http.StatusFound, "app/")
+			} else {
+				redirect(w, http.StatusFound, "web/")
+			}
+		case p == "/app":
+			redirect(w, http.StatusMovedPermanently, "app/")
+		case strings.HasPrefix(p, "/app/"):
+			name := r.URL.Path[len("/app/"):]
+			h := w.Header()
+			h.Set("Content-Security-Policy", appPolicy)
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("Referrer-Policy", "same-origin")
+			if strings.HasPrefix(name, "assets/") { // der Name enthält eine Prüfsumme des Inhalts
+				h.Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				h.Set("Cache-Control", "no-cache")
+			}
+			app.serve(w, r, name)
 		case p == "/web":
 			ziel := "web/"
 			if r.URL.RawQuery != "" {
@@ -208,6 +230,7 @@ func (w *webClient) serve(rw http.ResponseWriter, r *http.Request, name string) 
 	}
 	f, st, err := w.open(name)
 	if err != nil {
+		rw.Header().Del("Cache-Control")
 		if !errors.Is(err, fs.ErrNotExist) {
 			rw.WriteHeader(http.StatusInternalServerError)
 			return

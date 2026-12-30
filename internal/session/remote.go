@@ -316,7 +316,7 @@ func (m *Manager) AddUser(ctx context.Context, by, id string, user dto.ID) error
 		return ErrNotFound
 	}
 	if !s.contains(user) {
-		s.extra = append(slices.Clip(s.extra), dto.SessionUserInfo{UserId: user, UserName: u.Name})
+		s.extra = append(slices.Clip(s.extra), dto.SessionUserInfo{UserId: user, UserName: u.Label()})
 		m.admins[user] = u.Policy.IsAdministrator
 	}
 	return nil

@@ -19,6 +19,7 @@ import (
 // Paths sind die Ordner des Servers, wie das Original sie anlegt.
 type Paths struct {
 	Program, Config, Log, Web, FFmpeg string // Program ist JELLYFIN_DATA_DIR
+	App                               string // eigene Oberfläche unter /app, leer = keine
 
 	cache, metadata atomic.Pointer[string]
 }

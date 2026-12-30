@@ -131,7 +131,7 @@ func (m *Manager) activity(ctx context.Context, i Info, u *store.User) (*sess, e
 	if u == nil {
 		s.extra = nil
 	} else {
-		s.userName, s.imageTag = u.Name, imageTag(u)
+		s.userName, s.imageTag = u.Label(), imageTag(u)
 		m.admins[user] = u.Policy.IsAdministrator
 		if jetzt.Sub(u.LastActivityDate.Time) > time.Minute && jetzt.Sub(m.touched[user]) > time.Minute {
 			m.touched[user], beruehren = jetzt.Time, true

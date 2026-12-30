@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS "InstantSettings" (
     "Key" TEXT NOT NULL PRIMARY KEY,
     "Value" TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS "InstantUsers" (
+    "UserId" TEXT NOT NULL PRIMARY KEY,
+    "DisplayName" TEXT NOT NULL,
+    "IsManual" INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS "InstantKeys" (
     "Id" TEXT NOT NULL PRIMARY KEY,
     "Secret" TEXT NOT NULL,

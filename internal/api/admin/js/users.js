@@ -1,5 +1,5 @@
 // Benutzer: Übersicht, Anlegen und alles, was zu einem Konto gehört.
-import { api, ask, avatar, badge, button, card, dialog, empty, fmt, h, icon, listing, session, toast, values } from './core.js';
+import { api, ask, avatar, badge, button, card, dialog, empty, fmt, h, icon, label, listing, session, toast, values } from './core.js';
 import { folders, form, mbit } from './form.js';
 
 const providers = () => api.get('Auth/Providers');
@@ -10,15 +10,15 @@ const how = (u, l) => { // Woher das Konto kommt, sofern nicht von hier
 
 async function list(ctx) {
   const [users, auth] = await Promise.all([api.get('Users', null, ctx.signal), providers()]);
-  users.sort((a, b) => a.Name.localeCompare(b.Name, 'de'));
+  users.sort((a, b) => label(a).localeCompare(label(b), 'de'));
   const from = (u) => how(u, auth) ?? 'Dieser Server', last = (u) => (u.LastActivityDate ? new Date(u.LastActivityDate).getTime() : 0), days = (n) => Date.now() - n * 864e5;
   const l = listing(ctx, {
-    rows: users, search: 'Benutzer suchen', text: (u) => u.Name, cards: true, frame: (...x) => h('div', {}, ...x),
+    rows: users, search: 'Benutzer suchen', text: (u) => u.Name + ' ' + label(u), cards: true, frame: (...x) => h('div', {}, ...x),
     filters: [{ key: 'role', name: 'Rolle', options: [['', 'Alle Rollen'], ['admin', 'Administratoren'], ['user', 'Ohne Verwaltungsrecht'], ['disabled', 'Gesperrt']], test: (u, v) => (v === 'disabled' ? u.Policy.IsDisabled : u.Policy.IsAdministrator === (v === 'admin')) },
       new Set(users.map(from)).size > 1 && { key: 'source', name: 'Herkunft', options: values(from, 'Jede Herkunft'), test: (u, v) => from(u) === v },
       { key: 'active', name: 'Aktivität', options: [['', 'Aktiv oder nicht'], ['7', 'Aktiv in 7 Tagen'], ['30', 'Aktiv in 30 Tagen'], ['-90', 'Seit 90 Tagen nicht da'], ['never', 'Noch nie da']], test: (u, v) => (v === 'never' ? !last(u) : v < 0 ? last(u) > 0 && last(u) < days(-v) : last(u) >= days(v)) }],
     sorts: [['name', 'Nach Name'], ['last', 'Zuletzt aktiv', (a, b) => last(b) - last(a)]],
-    draw: (l) => h('div', { class: 'people' }, l.map((u) => h('a', { class: 'card', href: 'users/' + u.Id }, avatar(u), h('div', {}, h('strong', {}, u.Name), h('small', {}, u.LastActivityDate ? 'aktiv ' + fmt.ago(u.LastActivityDate) : 'noch nie da'),
+    draw: (l) => h('div', { class: 'people' }, l.map((u) => h('a', { class: 'card', href: 'users/' + u.Id }, avatar(u), h('div', {}, h('strong', {}, label(u)), h('small', {}, label(u) !== u.Name && u.Name + ' · ', u.LastActivityDate ? 'aktiv ' + fmt.ago(u.LastActivityDate) : 'noch nie da'),
       h('div', { class: 'badges' }, u.Policy.IsAdministrator && badge('Administrator', 'blue'), u.Policy.IsDisabled && badge('gesperrt', 'bad'), how(u, auth) && badge(how(u, auth))))))),
   });
   ctx.title('Benutzer', { sub: fmt.count(users.length, 'Konto', 'Konten'), actions: button('Benutzer anlegen', async () => {
@@ -61,8 +61,9 @@ async function edit(ctx, id, tab = '') {
   const u = await api.get('Users/' + id, null, ctx.signal), me = id === session.user.Id;
   const auth = await providers();
   const user = { load: () => api.get('Users/' + id), save: (o) => api.post('Users', o, { userId: id }) };
+  const look = { load: async () => ({ DisplayName: (await api.get('Users/' + id)).DisplayName ?? '' }), save: (o) => api.post(`Instant/Users/${id}/DisplayName`, o) };
   const policy = { load: async () => (await api.get('Users/' + id)).Policy, save: (o) => api.post(`Users/${id}/Policy`, o) };
-  ctx.title(u.Name, { back: ['users', 'Benutzer'], sub: u.LastActivityDate ? `zuletzt aktiv ${fmt.ago(u.LastActivityDate)}, angemeldet ${fmt.ago(u.LastLoginDate)}` : 'noch nie angemeldet', actions: [h('a', { class: 'button', href: 'stats/users/' + id }, icon('chart'), 'Statistik'), !me && button('Löschen', async () => {
+  ctx.title(label(u), { back: ['users', 'Benutzer'], sub: u.LastActivityDate ? `zuletzt aktiv ${fmt.ago(u.LastActivityDate)}, angemeldet ${fmt.ago(u.LastLoginDate)}` : 'noch nie angemeldet', actions: [h('a', { class: 'button', href: 'stats/users/' + id }, icon('chart'), 'Statistik'), !me && button('Löschen', async () => {
     if (!await ask('Benutzer löschen?', `Das Konto „${u.Name}“ und alles, was dazu gemerkt ist (Gesehen-Status, Favoriten, Anmeldungen), wird gelöscht. In der Statistik bleibt es ohne Namen stehen.`, { ok: 'Löschen', danger: true })) return;
     await api.del('Users/' + id);
     toast('Der Benutzer ist gelöscht.');
@@ -109,8 +110,8 @@ async function edit(ctx, id, tab = '') {
   if (tab) return page(empty('Diese Seite gibt es nicht.'));
   const pass = h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': 'Neues Passwort' }), current = me && h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Bisheriges Passwort' });
   const outside = how(u, auth);
-  return page(await form(ctx, { sources: { user, policy }, groups: [
-    { title: 'Konto', fields: [{ key: 'Name', label: 'Name', required: true }, bool('IsDisabled', 'Gesperrt', 'Kann sich nicht mehr anmelden, bestehende Anmeldungen enden.', { src: 'policy', show: () => !me }), bool('IsHidden', 'Auf der Anmeldeseite nicht anzeigen', 'Der Name muss dann eingegeben werden.', { src: 'policy' }),
+  return page(await form(ctx, { sources: { user, look, policy }, groups: [
+    { title: 'Konto', fields: [{ key: 'Name', label: 'Benutzername', help: 'Zum Anmelden.', required: true }, { key: 'DisplayName', src: 'look', label: 'Anzeigename', help: 'Kommt bei der Anmeldung von LDAP oder SSO. Was hier von Hand steht, hat Vorrang; leer gilt wieder der Name von dort.' }, bool('IsDisabled', 'Gesperrt', 'Kann sich nicht mehr anmelden, bestehende Anmeldungen enden.', { src: 'policy', show: () => !me }), bool('IsHidden', 'Auf der Anmeldeseite nicht anzeigen', 'Der Name muss dann eingegeben werden.', { src: 'policy' }),
       { key: 'AuthenticationProviderId', src: 'policy', label: 'Passwort prüft', type: 'select', options: auth.map((p) => [p.Id, p.Name]) }, { key: 'LoginAttemptsBeforeLockout', src: 'policy', label: 'Sperren nach so vielen Fehlversuchen', help: '-1 sperrt nie, 0 ist die Vorgabe (3, für Administratoren 5).', type: 'number', min: -1 }] },
     { title: 'Passwort', sub: outside ? `Dieses Konto meldet sich über ${outside} an, das Passwort gehört dorthin.` : u.HasConfiguredPassword ? null : 'Dieses Konto hat noch kein Passwort.', body: () => h('div', { class: 'actions end' }, me && h('label', { class: 'stack' }, h('span', {}, 'Bisheriges Passwort'), current), h('label', { class: 'stack' }, h('span', {}, 'Neues Passwort'), pass), button('Passwort setzen', async () => {
       if (!pass.value) { pass.focus(); throw new Error('Bitte ein neues Passwort eingeben.'); }
@@ -119,7 +120,7 @@ async function edit(ctx, id, tab = '') {
       if (current) current.value = '';
       toast('Das Passwort ist geändert.');
     })) },
-  ], saved: (d) => { if (d.user.Name !== u.Name) ctx.reload(); } }));
+  ], saved: (d) => { if (d.user.Name !== u.Name || (d.look.DisplayName || '') !== (u.DisplayName ?? '')) ctx.reload(); } }));
 }
 
 export default (ctx) => (ctx.rest[0] ? edit(ctx, ctx.rest[0], ctx.rest[1]) : list(ctx));
