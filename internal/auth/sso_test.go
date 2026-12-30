@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -488,6 +490,47 @@ func TestSSOManage(t *testing.T) {
 	}
 }
 
+// Die Android-App holt die Sitzung ohne Cookie, aber nur mit dem Geheimnis zu ihrem Prüfwert.
+func TestSSONative(t *testing.T) {
+	t.Parallel()
+	e := newSSOEnv(t, nil)
+	verifier := strings.Repeat("geheim", 8)
+	hash := sha256.Sum256([]byte(verifier))
+	start := startURL + "?native=" + base64.RawURLEncoding.EncodeToString(hash[:])
+	link := regexp.MustCompile(`href="jellyswarm://sso\?provider=3DNS&amp;code=([\w-]{43})"`)
+	code := func() string {
+		t.Helper()
+		st, _, page := e.login(e.browser(), start)
+		m := link.FindStringSubmatch(page)
+		if st != 200 || m == nil || strings.Contains(page, "localStorage") {
+			t.Fatal(st, page)
+		}
+		return m[1]
+	}
+	app := &http.Client{}
+	for v, want := range map[string]int{verifier: 200, "": 400, "falsch": 400} {
+		in := device(code())
+		in["verifier"] = v
+		if st, body := e.call(app, http.MethodPost, "/jellyfin/sso/OID/Auth/3DNS", "", in); st != want || strings.Contains(body, "token-") != (want == 200) {
+			t.Errorf("%q: %d %s", v, st, body)
+		}
+	}
+	// Ein Geheimnis ersetzt bei den übrigen Anmeldungen das Cookie nicht.
+	_, web, _ := e.login(e.browser(), startURL)
+	in := device(web)
+	in["verifier"] = verifier
+	if st, _ := e.call(app, http.MethodPost, "/jellyfin/sso/OID/Auth/3DNS", "", in); st != 400 {
+		t.Error("Code der Weboberfläche ohne Cookie eingelöst:", st)
+	}
+	if st, _, page := e.login(e.browser(), startURL+"?native=kurz"); st != 400 || !strings.Contains(page, `href="jellyswarm://sso"`) {
+		t.Error(st, page)
+	}
+	e.idp.claims["groups"] = []string{"Andere"}
+	if st, _, page := e.login(e.browser(), start); st != 403 || !strings.Contains(page, `href="/jellyfin/sso/OID/start/3DNS?native=`) || !strings.Contains(page, `href="jellyswarm://sso"`) {
+		t.Error(st, page)
+	}
+}
+
 // Nichts aus Anfrage oder Anbieter darf als Markup oder Skript auf die Seite.
 func TestSSOPage(t *testing.T) {
 	t.Parallel()
@@ -506,7 +549,7 @@ func TestSSOPage(t *testing.T) {
 	w = httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "http://boese.test/", nil)
 	r.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	s.fail(w, r, evil, targetWeb, fmt.Errorf("%w: %s", errIDP, evil))
+	s.fail(w, r, evil, targetWeb, "", fmt.Errorf("%w: %s", errIDP, evil))
 	body = w.Body.String()
 	if strings.Contains(body, "<img") || strings.Contains(body, "boese") || !strings.Contains(body, "did not respond") || !strings.Contains(body, `href="/jf/web/#/login?sso=0"`) {
 		t.Error(body)

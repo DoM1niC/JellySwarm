@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -240,6 +241,16 @@ func (s *SSO) sameBrowser(r *http.Request, c *OidConfig, want [32]byte) bool {
 	return ok && subtle.ConstantTimeCompare(have[:], want[:]) == 1
 }
 
+// sameCaller prüft, ob die Sitzung abholt, wer die Anmeldung begonnen hat. Die Android-App hat das Cookie des Browsers nicht; sie weist sich
+// wie bei PKCE mit dem Geheimnis aus, dessen Hash beim Start mitkam. Fängt eine andere App den Rückruf ab, nützt ihr der Code nichts.
+func (s *SSO) sameCaller(r *http.Request, c *OidConfig, l login, verifier string) bool {
+	if l.target != targetNative {
+		return s.sameBrowser(r, c, l.browser)
+	}
+	hash := sha256.Sum256([]byte(verifier))
+	return subtle.ConstantTimeCompare([]byte(base64.RawURLEncoding.EncodeToString(hash[:])), []byte(l.challenge)) == 1
+}
+
 func (s *SSO) idpSlot(ctx context.Context) (release func(), err error) {
 	select {
 	case s.busy <- struct{}{}:
@@ -253,14 +264,19 @@ func (s *SSO) idpSlot(ctx context.Context) (release func(), err error) {
 
 func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath bool) {
 	target := targetOf(r.URL.Query())
+	challenge := r.URL.Query().Get("native")
 	c, err := s.provider(name)
 	if err != nil {
-		s.fail(w, r, "", target, err)
+		s.fail(w, r, "", target, challenge, err)
 		return
 	}
-	l := login{provider: name, nonce: randomToken(), verifier: oauth2.GenerateVerifier(), newPath: newPath, target: target}
+	if target == targetNative && len(challenge) != 43 {
+		s.fail(w, r, "", target, "", fmt.Errorf("%w: Prüfwert der App fehlt", ErrBadRequest))
+		return
+	}
+	l := login{provider: name, nonce: randomToken(), verifier: oauth2.GenerateVerifier(), newPath: newPath, target: target, challenge: challenge}
 	if l.linking, _ = strconv.ParseBool(r.URL.Query().Get("isLinking")); l.linking {
-		l.newPath, l.target = c.NewPath, targetWeb // so ist die Adresse beim Anbieter eingetragen
+		l.newPath, l.target, l.challenge = c.NewPath, targetWeb, "" // so ist die Adresse beim Anbieter eingetragen
 	}
 	scheme, host := s.Origin(r)
 	short := "r"
@@ -271,13 +287,13 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 
 	release, err := s.idpSlot(r.Context())
 	if err != nil {
-		s.fail(w, r, name, l.target, err)
+		s.fail(w, r, name, l.target, l.challenge, err)
 		return
 	}
 	defer release()
 	p, err := s.discover(r.Context(), c)
 	if err != nil {
-		s.fail(w, r, name, l.target, err)
+		s.fail(w, r, name, l.target, l.challenge, err)
 		return
 	}
 	id, hash, ok := s.browser(r, c.scheme(scheme))
@@ -289,7 +305,7 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 	state := randomToken()
 	to, err := s.authURL(r.Context(), c, p, l, state)
 	if err != nil {
-		s.fail(w, r, name, l.target, err)
+		s.fail(w, r, name, l.target, l.challenge, err)
 		return
 	}
 	s.logins.put(state, ownerOf(s.ClientIP(r)), l, s.now())
@@ -304,11 +320,11 @@ func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath
 func (s *SSO) redirect(w http.ResponseWriter, r *http.Request, name string) {
 	g, err := s.finish(r, name)
 	if err != nil {
-		target := targetWeb
+		var l login
 		if g != nil {
-			target = g.target
+			l = g.login
 		}
-		s.fail(w, r, name, target, err)
+		s.fail(w, r, name, l.target, l.challenge, err)
 		return
 	}
 	code := randomToken()
@@ -361,7 +377,7 @@ func (s *SSO) finish(r *http.Request, name string) (*granted, error) {
 }
 
 // authRequest ist, was die Antwortseite schickt (AuthResponse im Plugin).
-type authRequest struct{ DeviceID, DeviceName, AppName, AppVersion, Data string }
+type authRequest struct{ DeviceID, DeviceName, AppName, AppVersion, Data, Verifier string }
 
 // takeGrant löst den Einmal-Code der Antwortseite ein.
 func (s *SSO) takeGrant(w http.ResponseWriter, r *http.Request, name string, linking bool) (in authRequest, g granted, c *OidConfig, err error) {
@@ -381,7 +397,7 @@ func (s *SSO) takeGrant(w http.ResponseWriter, r *http.Request, name string, lin
 		}
 	}
 	g, ok := s.grants.take(in.Data, s.now())
-	if !ok || g.provider != name || g.linking != linking || !s.sameBrowser(r, c, g.browser) {
+	if !ok || g.provider != name || g.linking != linking || !s.sameCaller(r, c, g.login, in.Verifier) {
 		return in, g, c, errExpired
 	}
 	return in, g, c, nil

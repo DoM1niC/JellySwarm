@@ -170,7 +170,8 @@ type login struct {
 	provider, nonce, verifier, redirectURI string
 	browser                                [32]byte // Hash des Cookies
 	linking, newPath                       bool
-	target                                 string // targetWeb, targetAdmin oder targetApp: von dort kommt die Anmeldung, dorthin geht sie zurück
+	target                                 string // targetWeb, targetAdmin, targetApp oder targetNative: von dort kommt die Anmeldung, dorthin geht sie zurück
+	challenge                              string // targetNative: Prüfwert der App, siehe takeGrant
 }
 
 func (p *idp) oauth(c *OidConfig, redirectURI string) *oauth2.Config {

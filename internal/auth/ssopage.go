@@ -14,15 +14,23 @@ type pageData struct {
 	Code, Provider, Username string
 	Linking                  bool
 	Target                   string
+	Challenge                string       // targetNative, für den nächsten Versuch
+	Open                     template.URL // targetNative: Rückruf der App
 
 	Nonce, Lang, Base, Version, Message, Retry string
 	T                                          map[string]string
 }
 
-// Von wo die Anmeldung kommt: der Weboberfläche des Originals, der Verwaltung oder der eigenen Oberfläche unter /app.
-const targetWeb, targetAdmin, targetApp = "", "admin", "app"
+// Von wo die Anmeldung kommt: der Weboberfläche des Originals, der Verwaltung, der eigenen Oberfläche unter /app oder der Android-App,
+// die dafür den Browser des Geräts öffnet und über ihr eigenes Schema zurückgerufen wird.
+const targetWeb, targetAdmin, targetApp, targetNative = "", "admin", "app", "native"
+
+const nativeURL = "jellyswarm://sso"
 
 func targetOf(q url.Values) string {
+	if q.Has("native") {
+		return targetNative
+	}
 	if q.Get("manage") == "true" {
 		return targetAdmin
 	}
@@ -37,11 +45,13 @@ var pageTexts = map[string]map[string]string{
 		"wait": "Anmeldung läuft …", "noscript": "Bitte JavaScript einschalten, um die Anmeldung abzuschließen.", "back": "Zur Anmeldeseite",
 		"retry": "Erneut versuchen", "failed": "Die Anmeldung ist fehlgeschlagen.", "storage": "Der Browser erlaubt dieser Seite keinen Speicher.",
 		"ask": "Mit deinem Konto verknüpfen:", "link": "Verknüpfen", "nologin": "Bitte zuerst anmelden und dann verknüpfen.",
+		"done": "Fertig. Weiter geht es in der App.", "open": "App öffnen",
 	},
 	"en": {
 		"wait": "Logging in…", "noscript": "Please enable JavaScript to complete the login.", "back": "Go to the login page",
 		"retry": "Try again", "failed": "The login failed.", "storage": "Your browser does not allow this page to store data.",
 		"ask": "Link to your account:", "link": "Link", "nologin": "Please sign in first, then link.",
+		"done": "Done. Continue in the app.", "open": "Open the app",
 	},
 }
 
@@ -57,7 +67,7 @@ var englishErrors = []struct {
 }
 
 // fail zeigt einen Fehler. Einzelheiten stehen nur im Log.
-func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider, target string, err error) {
+func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider, target, challenge string, err error) {
 	code, text := Status(err)
 	switch {
 	case errors.Is(err, errExpired):
@@ -87,6 +97,8 @@ func (s *SSO) fail(w http.ResponseWriter, r *http.Request, provider, target stri
 			d.Retry += "?manage=true"
 		case targetApp:
 			d.Retry += "?app=true"
+		case targetNative:
+			d.Retry += "?native=" + url.QueryEscape(challenge)
 		}
 	}
 	s.page(w, r, code, d)
@@ -102,6 +114,12 @@ func pageLang(r *http.Request) string {
 
 func (s *SSO) page(w http.ResponseWriter, r *http.Request, code int, d pageData) {
 	d.Nonce, d.Lang, d.Base, d.Version = randomToken(), pageLang(r), s.BasePath, s.WebVersion
+	if d.Target == targetNative {
+		d.Open = nativeURL
+		if d.Code != "" {
+			d.Open += template.URL("?provider=" + url.QueryEscape(d.Provider) + "&code=" + url.QueryEscape(d.Code))
+		}
+	}
 	d.T = pageTexts[d.Lang]
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -125,6 +143,9 @@ a,button{display:inline-block;margin:.4rem;padding:.6rem 1.2rem;border:0;border-
 a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
 [hidden]{display:none}
 </style></head><body>
+{{if .Open}}<p role="status">{{if .Message}}{{.Message}}{{else}}{{.T.done}}{{end}}</p>
+<p>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a id="open" href="{{.Open}}">{{.T.open}}</a></p>
+{{if .Code}}<script nonce="{{.Nonce}}">location.href = document.getElementById('open').href;</script>{{end}}{{else}}
 <p id="message" role="status">{{if .Message}}{{.Message}}{{else}}{{.T.wait}}{{end}}</p>
 <p id="actions"{{if .Code}} hidden{{end}}>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a href="{{.Base}}{{if eq .Target "admin"}}/admin/{{else if eq .Target "app"}}/app/#/login?sso=0{{else}}/web/#/login?sso=0{{end}}">{{.T.back}}</a></p>
 {{if .Code}}<noscript>{{.T.noscript}}</noscript>
@@ -233,6 +254,6 @@ a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
         fail(err && err.message);
     }
 })();
-</script>{{end}}
+</script>{{end}}{{end}}
 </body></html>
 `))
