@@ -14,8 +14,23 @@ mit denselben Daten jederzeit wieder übernehmen. [So geht der Wechsel.](MIGRATI
 - **Beliebig viele Server mit einem Schlüssel verbinden**, siehe unten.
 - **Verwaltung und Statistik unter `/admin`**, siehe unten.
 - **Anzeigenamen aus LDAP und SSO:** Benutzer erscheinen mit vollem Namen (`displayName` bzw. `name`), angemeldet wird sich weiter mit dem Benutzernamen. Unter `/admin/users` lässt sich der Name ändern.
-- **Eigene Oberfläche unter `/app`** im Stil der Apple-TV-App, dazu Apps für Windows, macOS und Linux, siehe unten.
+- **Eigene Oberfläche unter `/app`** im Stil der Apple-TV-App, dazu [Apps](#clients) für Android, Android TV, Windows, macOS und Linux.
 - **PostgreSQL** statt SQLite, siehe unten.
+
+## Clients
+Alle Jellyfin-Apps funktionieren weiter. Dazu gibt es eigene, die JellySwarm ganz ausnutzen:
+
+| Gerät | Client | Bekommen |
+|---|---|---|
+| Browser am Rechner, Handy und Tablet | [JellySwarm Web](https://git.3dns.eu/dom1nic/JellySwarm_webclient) | schon dabei: `http://<server>:8096/app/` |
+| Android, Android TV und Google TV | [JellySwarm für Android](https://git.3dns.eu/dom1nic/JellySwarm_android), ohne Google-Dienste | [JellySwarm.apk](https://git.3dns.eu/dom1nic/JellySwarm_android/releases/download/nightly/JellySwarm.apk), aktualisiert sich selbst |
+| Windows | [JellySwarm Desktop](https://git.3dns.eu/dom1nic/JellySwarm_webclient#desktop-app) | [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-windows-x64.exe) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-windows-arm64.exe) |
+| macOS | JellySwarm Desktop | [Apple-Chip](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-mac-arm64.zip) · [Intel](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-mac-x64.zip) |
+| Linux | JellySwarm Desktop | AppImage [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.AppImage) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-arm64.AppImage), Debian und Ubuntu [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.deb) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-arm64.deb), Arch [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.pacman) |
+| iPhone, iPad, Apple TV, Samsung, LG, Roku … | [die Apps von Jellyfin](https://jellyfin.org/downloads/clients/) | im jeweiligen Store |
+
+Dieselben Downloads stehen in der Oberfläche unter Einstellungen → Info, das eigene Gerät zuoberst. x64 ist der gewöhnliche PC, arm64 sind Rechner mit Snapdragon oder Raspberry Pi. Hinweise zum ersten Start (Windows und
+macOS warnen, weil die Pakete kein Zertifikat tragen) stehen in der [Anleitung des Webclients](https://git.3dns.eu/dom1nic/JellySwarm_webclient#desktop-app).
 
 ## Verwaltung und Statistik
 `http://<server>:8096/admin` öffnet neben der gewohnten Weboberfläche eine zweite für Administratoren (im Dashboard unter Plugins → „Verwaltung und Statistik“).

@@ -70,7 +70,8 @@ func (s *Server) listNames(c *Ctx, art store.Kind, werte []int) error {
 		return err
 	}
 	f := l.Query
-	if len(f.IncludeTypes) > 0 && !slices.Contains(o.Fields, dto.ItemFieldsItemCounts) { // wer nach Arten fragt, will deren Anzahl
+	// Wer nach Arten fragt, will deren Anzahl. Unsere Oberflächen zeigen sie nicht und bestellen das teure Zählen mit enableItemCounts=false ab.
+	if len(f.IncludeTypes) > 0 && !slices.Contains(o.Fields, dto.ItemFieldsItemCounts) && !strings.EqualFold(c.Str("enableItemCounts"), "false") {
 		o.Fields = append(o.Fields, dto.ItemFieldsItemCounts)
 	}
 	f.Search, f.IDs, f.IncludeOwned, f.Total = c.Str("searchTerm"), nil, false, !l.noTotal
