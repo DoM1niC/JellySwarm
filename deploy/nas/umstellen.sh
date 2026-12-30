@@ -1,6 +1,6 @@
 #!/bin/bash
 # umstellen.sh <abbild>: wartet, bis niemand mehr schaut, sichert Datenbank und Einstellungen, wechselt den Container „jellyfin“ auf das Abbild
-# und prüft ihn. Stimmt etwas nicht, kommt der alte Stand samt Daten zurück.
+# und prüft ihn. Stimmt etwas nicht, kommt der alte Stand samt Daten zurück. Mit SOFORT=1 wird nicht gewartet, laufende Wiedergaben brechen kurz ab.
 set -u
 cd "$(dirname "$0")" && . ./gemeinsam.sh
 NEU=${1:?Abbild fehlt}
@@ -9,9 +9,9 @@ docker image inspect "$NEU" >/dev/null 2>&1 || { log "Abbild $NEU fehlt — nich
 ALT=$(sed -nE 's/^    image: (.*)$/\1/p' "$YML"); SICHER=$DIR/backup-vor-instant-$(date +%Y%m%d-%H%M%S)
 [ "$(df --output=avail -k "$DIR" | tail -1)" -gt 6000000 ] || { log "Zu wenig Platz für die Sicherung — nichts geändert"; exit 1; }
 
-log "Umstellung $ALT → $NEU wartet, bis niemand mehr schaut"
+log "Umstellung $ALT → $NEU $([ -n "${SOFORT:-}" ] && echo "beginnt sofort" || echo "wartet, bis niemand mehr schaut")"
 ENDE=$(($(date +%s) + 24 * 3600)); frei=0
-while [ "$frei" -lt 2 ]; do
+while [ -z "${SOFORT:-}" ] && [ "$frei" -lt 2 ]; do
   [ "$(date +%s)" -lt "$ENDE" ] || { log "24 Stunden ohne freie Minute — abgebrochen, nichts geändert"; exit 1; }
   if active; then frei=0; else frei=$((frei + 1)); fi
   [ "$frei" -lt 2 ] && sleep "${PAUSE:-60}" 9>&- # ohne die Sperre, sonst bliebe sie nach einem Abbruch noch eine Minute

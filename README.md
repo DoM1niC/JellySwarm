@@ -94,7 +94,7 @@ Gebaut und getestet wird auf `ms-s1-max` in Wegwerf-Containern:
 | `test/rueckweg/start.sh` | prüft, dass das Original die Daten danach übernehmen kann |
 
 ## Ausrollen auf dem NAS
-`scripts/nas.sh` baut, überträgt und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit). Vorher werden Datenbank und Einstellungen nach
+`scripts/nas.sh` baut, überträgt und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit; danach auf dem NAS `SOFORT=1 ./umstellen.sh <abbild>`, wenn es nicht warten soll). Vorher werden Datenbank und Einstellungen nach
 `/opt/jellyfin/backup-vor-instant-…` gesichert; stimmt danach etwas nicht, kommt der alte Stand von selbst zurück. Verlauf: `/var/log/jellyfin-instant.log`.
 Alte Sicherungen (je etwa 600 MB) räumt niemand weg.
 
