@@ -4,8 +4,9 @@ import { folders, form, mbit } from './form.js';
 
 const providers = () => api.get('Auth/Providers');
 const how = (u, l) => { // Woher das Konto kommt, sofern nicht von hier
-  const p = l.find((x) => x.Id === u.Policy.AuthenticationProviderId);
-  return p && !/default/i.test(p.Name) ? p.Name.replace(/[ -]?(Authentication|Auth)\b.*$/i, '') || p.Name : null;
+  const id = u.Policy.AuthenticationProviderId, p = l.find((x) => x.Id === id);
+  if (!p) return /ldap/i.test(id) ? 'LDAP' : /sso/i.test(id) ? 'SSO' : null; // gerade nicht eingerichtet
+  return !/default/i.test(p.Name) ? p.Name.replace(/[ -]?(Authentication|Auth)\b.*$/i, '') || p.Name : null;
 };
 
 async function list(ctx) {
@@ -109,18 +110,18 @@ async function edit(ctx, id, tab = '') {
 
   if (tab) return page(empty('Diese Seite gibt es nicht.'));
   const pass = h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': 'Neues Passwort' }), current = me && h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Bisheriges Passwort' });
-  const outside = how(u, auth);
+  const outside = how(u, auth), provider = u.Policy.AuthenticationProviderId; // das Passwort eines LDAP- oder SSO-Kontos gehört dorthin
   return page(await form(ctx, { sources: { user, look, policy }, groups: [
     { title: 'Konto', fields: [{ key: 'Name', label: 'Benutzername', help: 'Zum Anmelden.', required: true }, { key: 'DisplayName', src: 'look', label: 'Anzeigename', help: 'Kommt bei der Anmeldung von LDAP oder SSO. Was hier von Hand steht, hat Vorrang; leer gilt wieder der Name von dort.' }, bool('IsDisabled', 'Gesperrt', 'Kann sich nicht mehr anmelden, bestehende Anmeldungen enden.', { src: 'policy', show: () => !me }), bool('IsHidden', 'Auf der Anmeldeseite nicht anzeigen', 'Der Name muss dann eingegeben werden.', { src: 'policy' }),
       { key: 'AuthenticationProviderId', src: 'policy', label: 'Passwort prüft', type: 'select', options: auth.map((p) => [p.Id, p.Name]) }, { key: 'LoginAttemptsBeforeLockout', src: 'policy', label: 'Sperren nach so vielen Fehlversuchen', help: '-1 sperrt nie, 0 ist die Vorgabe (3, für Administratoren 5).', type: 'number', min: -1 }] },
-    { title: 'Passwort', sub: outside ? `Dieses Konto meldet sich über ${outside} an, das Passwort gehört dorthin.` : u.HasConfiguredPassword ? null : 'Dieses Konto hat noch kein Passwort.', body: () => h('div', { class: 'actions end' }, me && h('label', { class: 'stack' }, h('span', {}, 'Bisheriges Passwort'), current), h('label', { class: 'stack' }, h('span', {}, 'Neues Passwort'), pass), button('Passwort setzen', async () => {
+    ...(outside ? [] : [{ title: 'Passwort', sub: u.HasConfiguredPassword ? null : 'Dieses Konto hat noch kein Passwort.', body: () => h('div', { class: 'actions end' }, me && h('label', { class: 'stack' }, h('span', {}, 'Bisheriges Passwort'), current), h('label', { class: 'stack' }, h('span', {}, 'Neues Passwort'), pass), button('Passwort setzen', async () => {
       if (!pass.value) { pass.focus(); throw new Error('Bitte ein neues Passwort eingeben.'); }
       await api.post('Users/Password', { CurrentPw: current?.value ?? '', NewPw: pass.value }, { userId: id });
       pass.value = '';
       if (current) current.value = '';
       toast('Das Passwort ist geändert.');
-    })) },
-  ], saved: (d) => { if (d.user.Name !== u.Name || (d.look.DisplayName || '') !== (u.DisplayName ?? '')) ctx.reload(); } }));
+    })) }]),
+  ], saved: (d) => { if (d.policy.AuthenticationProviderId !== provider || d.user.Name !== u.Name || (d.look.DisplayName || '') !== (u.DisplayName ?? '')) ctx.reload(); } }));
 }
 
 export default (ctx) => (ctx.rest[0] ? edit(ctx, ctx.rest[0], ctx.rest[1]) : list(ctx));
