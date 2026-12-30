@@ -113,9 +113,10 @@ func Build(ctx context.Context, o Options) (a *App, err error) {
 		log.Warn("Einstellungen der Metadaten-Anbieter nicht lesbar, es gelten die Vorgaben", "fehler", e)
 	}
 	anbieter.CacheDir, anbieter.Logger = k.Cache(), log
+	rsvg, _ := exec.LookPath("rsvg-convert") // fehlt es, zeichnet ffmpeg oder das Original wird ausgeliefert
 	d := Deps{
 		Config: k, Store: st, Net: netz, Bus: bus, Log: log, Probe: pr, Online: online.New(anbieter), Tasks: tasks.New(k.Paths, bus, log), Media: media.New(k, st),
-		Images:  images.New(images.Config{CacheDir: filepath.Join(k.Cache(), "images"), FFmpeg: ffmpeg, Parallel: server.ParallelImageEncodingLimit, Logger: log}),
+		Images:  images.New(images.Config{CacheDir: filepath.Join(k.Cache(), "images"), FFmpeg: ffmpeg, RSVG: rsvg, Parallel: server.ParallelImageEncodingLimit, Logger: log}),
 		Restart: o.Restart, Shutdown: o.Shutdown,
 	}
 	d.Library = library.New(library.Deps{Config: k, Store: st, Bus: bus, Probe: pr, Online: d.Online, Images: d.Images, Log: log})

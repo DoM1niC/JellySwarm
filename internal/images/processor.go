@@ -28,7 +28,8 @@ import (
 // Config sind die Einstellungen eines Processors.
 type Config struct {
 	CacheDir   string   // <cache>/images
-	FFmpeg     string   // leer = ohne WebP, AVIF, HEIC und SVG
+	FFmpeg     string   // leer = ohne WebP, AVIF und HEIC
+	RSVG       string   // rsvg-convert für SVG; leer = ffmpeg, das dafür selten gebaut ist (jellyfin-ffmpeg nicht)
 	Parallel   int      // ParallelImageEncodingLimit; 0 = Anzahl der Kerne
 	PreferJPEG bool     // deckende Bilder als JPEG statt WebP, wenn der Client beides nimmt: spart je neuem Bild einen Start von ffmpeg
 	Fonts      []string // Ordner mit weiteren Schriften für Bibliotheks-Kacheln

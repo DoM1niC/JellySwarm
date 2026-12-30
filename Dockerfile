@@ -24,6 +24,8 @@ COPY --from=bau /instant-server /instant-server
 COPY --from=app /jellyswarm-web /jellyswarm-web
 
 FROM ${JELLYFIN}
+# Zeichnet Logos im SVG-Format; das mitgelieferte ffmpeg kann das nicht
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends librsvg2-bin >/dev/null && rm -rf /var/lib/apt/lists/*
 COPY --from=bau /instant-server /usr/local/bin/instant-server
 COPY --from=app /jellyswarm-web /usr/local/bin/jellyswarm-web
 # jemalloc bringt nur dem Original etwas

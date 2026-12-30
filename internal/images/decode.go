@@ -212,6 +212,20 @@ func (p *Processor) decodeSVG(ctx context.Context, f io.Reader, h *header, targe
 	if int64(target.Width)*int64(target.Height)*4 > maxDecode {
 		return nil, errTooBig
 	}
+	if p.cfg.RSVG != "" {
+		out, err := p.run(ctx, bytes.NewReader(b), int64(target.Width)*int64(target.Height)*5+1<<20, p.cfg.RSVG, "-f", "png", "-w", strconv.Itoa(target.Width), "-h", strconv.Itoa(target.Height))
+		if err != nil {
+			return nil, err
+		}
+		m, err := png.Decode(bytes.NewReader(out))
+		if err != nil {
+			return nil, err
+		}
+		if s := m.Bounds().Size(); s != image.Pt(target.Width, target.Height) {
+			return nil, fmt.Errorf("rsvg-convert liefert %v statt %d×%d", s, target.Width, target.Height)
+		}
+		return fromImage(m, false), nil
+	}
 	// Ohne frame_size zerlegt svg_pipe die Datei in Stücke von 4 KiB, die sich einzeln nicht zeichnen lassen
 	return p.ffmpegDecode(ctx, target, bytes.NewReader(b), "-f", "svg_pipe", "-frame_size", strconv.Itoa(len(b)+1), "-width", strconv.Itoa(target.Width), "-height", strconv.Itoa(target.Height),
 		"-keep_ar", "0", "-i", "pipe:0")
@@ -257,10 +271,15 @@ func (p *Processor) ffmpeg(ctx context.Context, in io.Reader, limit int64, args 
 	if p.cfg.FFmpeg == "" {
 		return nil, errors.New("ffmpeg ist nicht eingerichtet")
 	}
+	// Einstellungen für die Eingabe stehen vor -i, deshalb kommt der gemeinsame Teil zuerst
+	return p.run(ctx, in, limit, p.cfg.FFmpeg, append([]string{"-hide_banner", "-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"}, args...)...)
+}
+
+// run startet ein Programm mit einer Argumentliste; Zeit und Ausgabe sind begrenzt.
+func (p *Processor) run(ctx context.Context, in io.Reader, limit int64, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, ffmpegTimeout)
 	defer cancel()
-	// Einstellungen für die Eingabe stehen vor -i, deshalb kommt der gemeinsame Teil zuerst
-	c := exec.CommandContext(ctx, p.cfg.FFmpeg, append([]string{"-hide_banner", "-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"}, args...)...)
+	c := exec.CommandContext(ctx, name, args...)
 	c.Stdin = in
 	c.Env = append(os.Environ(), "AV_LOG_FORCE_NOCOLOR=1")
 	c.WaitDelay = 2 * time.Second
@@ -284,7 +303,7 @@ type limitedBuffer struct {
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if rest := b.limit - int64(b.Len()); int64(len(p)) > rest {
 		if !b.drop {
-			return 0, errors.New("Ausgabe von ffmpeg ist zu groß")
+			return 0, errors.New("Ausgabe ist zu groß")
 		}
 		b.Buffer.Write(p[:max(rest, 0)])
 		return len(p), nil

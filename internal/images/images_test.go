@@ -525,9 +525,16 @@ func TestFFmpegFormats(t *testing.T) {
 
 	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="100" height="50" fill="#f00"/><rect x="100" width="100" height="50" fill="#0f0"/><rect y="50" width="100" height="50" fill="#00f"/></svg>`
 	path := writeBytes(t, "a.svg", []byte(svg))
-	if out, _ := exec.Command(ffmpegPath, "-v", "error", "-decoders").Output(); !bytes.Contains(out, []byte("librsvg")) {
-		t.Log("SVG übersprungen: ffmpeg ohne librsvg")
-	} else {
+	rsvg, err := exec.LookPath("rsvg-convert")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withRSVG := New(Config{CacheDir: t.TempDir(), RSVG: rsvg})
+	ways := []*Processor{withRSVG}
+	if out, _ := exec.Command(ffmpegPath, "-v", "error", "-decoders").Output(); bytes.Contains(out, []byte("librsvg")) {
+		ways = append(ways, p)
+	}
+	for _, p := range ways {
 		r, m = process(t, p, Request{Path: path, Options: Options{Width: dto.P(100), Formats: plain()}})
 		check(t, "SVG", r.ContentType+" "+layout(m), mimePNG+" RGB-")
 		check(t, "SVG-Größe", m.Bounds().Size(), image.Pt(100, 50))
@@ -535,6 +542,8 @@ func TestFFmpegFormats(t *testing.T) {
 		r, m = process(t, p, Request{Path: long, Options: Options{Width: dto.P(100), Formats: plain()}})
 		check(t, "langes SVG", r.ContentType+" "+layout(m), mimePNG+" RGB-")
 	}
+	r, m = process(t, withRSVG, Request{Path: path, Options: Options{Width: dto.P(400), Height: dto.P(50), Formats: plain()}})
+	check(t, "SVG gestreckt", layout(m), "RGB-")
 	evil := writeBytes(t, "b.svg", []byte(strings.Replace(svg, "<rect", `<image href="file:///etc/passwd"/><rect`, 1)))
 	r, _ = process(t, p, Request{Path: evil, Options: Options{Width: dto.P(100), Formats: plain()}})
 	check(t, "SVG mit Verweis wird nicht gezeichnet", r.Path, evil)
