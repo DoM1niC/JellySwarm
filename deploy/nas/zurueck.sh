@@ -5,6 +5,8 @@ set -u
 cd "$(dirname "$0")" && . ./gemeinsam.sh
 S=${1:-}
 [ -z "$S" ] || [ -e "$S/fertig" ] || { echo "Keine vollständige Sicherung: $S"; exit 1; }
+# Das Original liegt nicht mehr auf dem NAS. Erst holen, dann stoppen: Ohne Netz bliebe der Server sonst stehen.
+docker image inspect "$ORIGINAL" >/dev/null 2>&1 || docker pull -q "$ORIGINAL" >/dev/null || { log "$ORIGINAL lässt sich nicht laden — nichts geändert"; exit 1; }
 log "Rückweg zu $ORIGINAL${S:+ mit Daten aus $S}"
 stoppen || { log "Stoppen fehlgeschlagen"; exit 1; }
 [ -z "$S" ] || daten_zurueck "$S" || { log "ACHTUNG: Einspielen fehlgeschlagen, Server steht"; exit 1; }
