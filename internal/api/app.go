@@ -171,7 +171,7 @@ func Build(ctx context.Context, o Options) (a *App, err error) {
 		InstantMix: func(ctx context.Context, i *store.Item, u *store.User) ([]*store.Item, error) {
 			return a.mix(ctx, i, u)
 		},
-		CloseLiveStream: d.LiveTV.CloseStream,
+		CloseLiveStream: d.LiveTV.CloseStream, LiveStreamOpen: d.LiveTV.StreamOpen,
 	})
 	a.later(d.Sessions.Close)
 	d.SyncPlay = d.Sessions.NewSyncPlay()

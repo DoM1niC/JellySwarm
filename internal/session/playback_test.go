@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"slices"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -244,6 +245,137 @@ func TestLiveStreams(t *testing.T) {
 	if !slices.Equal(zu, []string{"live", "live"}) || len(e.live) != 0 {
 		t.Errorf("%v %v", zu, e.live)
 	}
+}
+
+// Ein Sender wird frei, auch wenn der Client das Ende nicht, ohne Kennung oder zu spät meldet. Was jemand noch benutzt, bleibt offen.
+func TestLiveStreamSwitch(t *testing.T) {
+	t.Parallel()
+	blase(t, func(t *testing.T) {
+		var zu []string
+		offen := map[string]bool{"A": true, "B": true}
+		e := neu(t, nil, func(d *Deps) {
+			d.CloseLiveStream = func(id string) { zu = append(zu, id) }
+			d.LiveStreamOpen = func(id string) bool { return offen[id] }
+		})
+		ctx := t.Context()
+		a, b := e.sitzung("a", e.admin), e.sitzung("b", e.admin)
+		start := func(id string, item dto.ID, live string) {
+			e.ok(e.PlaybackStart(ctx, id, dto.PlaybackStartInfo{ItemId: item, LiveStreamId: live, PlaySessionId: "p" + id + live}))
+		}
+		pruefe := func(was string, soll ...string) {
+			t.Helper()
+			if !slices.Equal(zu, soll) {
+				t.Errorf("%s: geschlossen %v, erwartet %v", was, zu, soll)
+			}
+		}
+		start(a, matrix, "A")
+		start(b, matrix, "A")
+		e.ForgetLive("A", "fremd")
+		start(a, inception, "B")
+		pruefe("Senderwechsel ohne Ende", "A")
+		e.ok(e.PlaybackProgress(ctx, a, dto.PlaybackProgressInfo{ItemId: inception}))
+		pruefe("Meldung ohne Kennung", "A")
+		offen["A"] = false
+		e.ok(e.PlaybackProgress(ctx, a, dto.PlaybackProgressInfo{ItemId: matrix, LiveStreamId: "A"}))
+		e.ok(e.PlaybackStopped(ctx, a, dto.PlaybackStopInfo{ItemId: matrix, LiveStreamId: "A"}))
+		pruefe("verspätete Meldungen", "A")
+		if !e.UsesLive("A") || !e.UsesLive("B") {
+			t.Error("ein benutzter Sender gilt als frei")
+		}
+		e.ok(e.PlaybackProgress(ctx, a, dto.PlaybackProgressInfo{ItemId: inception, LiveStreamId: "B"}))
+		e.ok(e.PlaybackStopped(ctx, a, dto.PlaybackStopInfo{ItemId: inception}))
+		pruefe("Ende ohne Kennung", "A", "B")
+		start(a, inception, "B")
+		e.ok(e.PlaybackStopped(ctx, a, dto.PlaybackStopInfo{ItemId: matrix, LiveStreamId: "A"}))
+		for range 3 {
+			e.ok(e.PlaybackProgress(ctx, b, dto.PlaybackProgressInfo{ItemId: matrix, LiveStreamId: "A"}))
+			time.Sleep(idleCheck - time.Second)
+			synctest.Wait()
+		}
+		pruefe("danach verstummt", "A", "B", "B")
+		for n := range 100 {
+			e.ok(e.PlaybackProgress(ctx, a, dto.PlaybackProgressInfo{ItemId: matrix, LiveStreamId: strconv.Itoa(n)}))
+		}
+		start(a, inception, "B")
+		e.ForgetLive("B", a) // der Client hat den Strom selbst geschlossen
+		e.ok(e.PlaybackProgress(ctx, a, dto.PlaybackProgressInfo{ItemId: matrix}))
+		if len(e.live) != 1 {
+			t.Errorf("unbekannte Ströme gemerkt: %d", len(e.live))
+		}
+		e.Store.DB.Close()
+		if err := e.PlaybackStopped(ctx, b, dto.PlaybackStopInfo{ItemId: matrix, LiveStreamId: "A"}); err == nil {
+			t.Error("kein Fehler")
+		}
+		pruefe("Fehler beim Speichern", "A", "B", "B", "A")
+		if len(e.live) != 0 {
+			t.Error(e.live)
+		}
+	})
+}
+
+// Endet eine Sitzung mitten in der Wiedergabe, endet auch diese, und zwar genau einmal. Reißt nur die Verbindung ab, darf sich der Client erst wieder melden.
+func TestSessionEndStopsPlayback(t *testing.T) {
+	t.Parallel()
+	blase(t, func(t *testing.T) {
+		e := neu(t, func(k *dto.ServerConfiguration) { k.MinResumeDurationSeconds = 10 })
+		ctx := t.Context()
+		id, handy := e.sitzung("tv", e.admin), e.sitzung("handy", e.admin)
+		melde := func(id string, pos int64) {
+			t.Helper()
+			e.ok(e.PlaybackProgress(ctx, id, dto.PlaybackProgressInfo{ItemId: matrix, PositionTicks: dto.P(pos * sekunde), PlaySessionId: "p"}))
+		}
+		pruefe := func(was string, n int, pos int64) {
+			t.Helper()
+			l := e.stopps()
+			if len(l) != n || l[n-1].Item == nil || l[n-1].Session.NowPlayingItem == nil || l[n-1].Session.Id != id || dto.V(l[n-1].PositionTicks) != pos*sekunde {
+				t.Fatalf("%s: %d Enden, erwartet %d: %+v", was, len(l), n, l)
+			}
+		}
+		melde(id, 30)
+		e.EndSession(id)
+		pruefe("beendet", 1, 30)
+		if l := e.stopps(); l[0].PlaySessionID != "p" || len(l[0].Users) != 1 || l[0].PlayedToCompletion {
+			t.Errorf("%+v", l[0])
+		}
+		e.will(e.PlaybackStopped(ctx, id, dto.PlaybackStopInfo{ItemId: matrix}), ErrNotFound)
+
+		reisst := func() { e.end(e.find(id), true) }
+		e.sitzung("tv", e.admin)
+		melde(id, 31)
+		reisst()
+		e.sitzung("tv", e.admin)
+		melde(id, 32)
+		reisst()
+		e.sitzung("tv", e.admin)
+		e.ok(e.PlaybackStopped(ctx, id, dto.PlaybackStopInfo{ItemId: matrix, PositionTicks: dto.P(33 * sekunde)}))
+		time.Sleep(3 * idleCheck)
+		synctest.Wait()
+		pruefe("nach Abrissen selbst beendet", 2, 33)
+
+		melde(id, 34)
+		reisst()
+		melde(handy, 40)
+		e.ok(e.PlaybackStopped(ctx, handy, dto.PlaybackStopInfo{ItemId: matrix, PositionTicks: dto.P(40 * sekunde)}))
+		time.Sleep(3 * idleCheck)
+		synctest.Wait()
+		if n := len(e.stopps()); n != 4 {
+			t.Fatalf("%d Enden", n)
+		}
+		pruefe("verschwunden", 4, 34)
+		if d := e.stand(e.admin, matrix); d.PlaybackPositionTicks != 40*sekunde || d.Played {
+			t.Errorf("der Stand vom Handy ist überschrieben: %+v", d)
+		}
+		if len(e.lost) != 0 || e.idle != nil {
+			t.Error("Prüfung läuft weiter")
+		}
+
+		anna := e.benutzer("anna", nil)
+		id = e.sitzung("tv", anna)
+		melde(id, 35)
+		e.ok(e.Store.DeleteUser(ctx, anna.ID))
+		e.Bus.Publish(event.UserChanged{User: anna, Deleted: true})
+		pruefe("Benutzer gelöscht", 5, 35)
+	})
 }
 
 func TestTranscodingInfo(t *testing.T) {

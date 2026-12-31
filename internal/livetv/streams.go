@@ -34,6 +34,7 @@ var ServiceID = md5("Jellyfin.LiveTv.DefaultLiveTvService")
 const (
 	sharedIdle = time.Minute      // so lange bleibt ein geteilter Strom ohne Leser offen
 	directIdle = 10 * time.Minute // so lange eine Quelle, die ffmpeg selbst abruft und von der hier niemand mehr spricht
+	pausedTime = 10 * time.Minute // so lange ein geteilter Strom ohne Leser, den eine Sitzung noch als laufend meldet
 	leaveTime  = 3 * time.Second  // so lange haben Leser nach der letzten Abmeldung, um zu gehen
 	openTime   = time.Minute
 )
@@ -384,6 +385,13 @@ func (s *Service) Stream(id string) *LiveStream {
 	return l
 }
 
+// StreamOpen meldet, ob es den Strom gibt, ohne ihn als benutzt zu vermerken.
+func (s *Service) StreamOpen(id string) bool {
+	s.streams.mu.Lock()
+	defer s.streams.mu.Unlock()
+	return s.streams.open[id] != nil
+}
+
 // SharedStream liefert einen geteilten Strom nach der zufälligen Kennung in seiner Adresse.
 func (s *Service) SharedStream(id string) *LiveStream {
 	s.streams.mu.Lock()
@@ -435,7 +443,8 @@ func (s *Service) evict(tuner string) bool {
 			continue
 		}
 		reading, last := l.shared.activity()
-		if l.users == 0 || !reading && time.Since(last) > leaveTime && time.Since(time.Unix(0, l.used.Load())) > leaveTime && (s.InUse == nil || !s.InUse(id)) {
+		quiet := min(time.Since(last), time.Since(time.Unix(0, l.used.Load())))
+		if l.users == 0 || !reading && quiet > leaveTime && !s.held(l, quiet) {
 			delete(s.streams.open, id)
 			s.log.Info("Sender weicht einem anderen", "quelle", id)
 			l.end()
@@ -443,6 +452,12 @@ func (s *Service) evict(tuner string) bool {
 		}
 	}
 	return false
+}
+
+// held meldet, ob eine Sitzung den Strom noch beansprucht. Bei geteilten gilt das nur eine Weile ohne Leser: Wer angehalten hat, soll weitersehen
+// können, ein vergessenes Gerät aber keinen Tuner belegen. Nicht geteilte holt ffmpeg direkt ab, von ihnen ist kein Leser bekannt.
+func (s *Service) held(l *LiveStream, quiet time.Duration) bool {
+	return s.InUse != nil && (l.shared == nil || quiet < pausedTime) && s.InUse(l.ID)
 }
 
 // watchStreams gibt Tuner frei, die niemand mehr benutzt: Ein Client kann verschwinden, ohne sich abzumelden. Das Original lässt sie belegt.
@@ -489,7 +504,7 @@ func (s *Service) closeIdle(now time.Time) {
 				used = last
 			}
 		}
-		if x.users > 0 && (now.Sub(used) < limit || s.InUse != nil && s.InUse(x.ID)) {
+		if quiet := now.Sub(used); x.users > 0 && (quiet < limit || s.held(x.LiveStream, quiet)) {
 			continue
 		}
 		s.streams.mu.Lock()

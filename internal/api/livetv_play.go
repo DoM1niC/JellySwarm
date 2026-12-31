@@ -227,7 +227,11 @@ func (s *Server) openLiveStream(c *Ctx) error {
 }
 
 func (s *Server) closeLiveStream(c *Ctx) error {
-	s.LiveTV.CloseStream(c.Need("liveStreamId"))
+	live := c.Need("liveStreamId")
+	if id, err := s.session(c); err == nil {
+		s.Sessions.ForgetLive(live, id)
+	}
+	s.LiveTV.CloseStream(live)
 	return c.NoContent()
 }
 

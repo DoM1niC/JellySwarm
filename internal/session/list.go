@@ -24,7 +24,7 @@ const (
 
 // sess ist SessionInfo. Alle Felder schützt Manager.mu; Zeiger auf Antworten (dto) werden nie verändert, sondern ersetzt.
 type sess struct {
-	op sync.Mutex // ordnet Wiedergabemeldungen; wird vor Manager.mu genommen
+	op sync.Mutex // ordnet Wiedergabemeldungen und das Ende der Sitzung; wird vor Manager.mu genommen
 
 	key, id                         string
 	client, version, deviceID, name string
@@ -38,6 +38,8 @@ type sess struct {
 	last, checkIn, paused           dto.Time
 	checkInPos                      *int64 // zuletzt vom Client gemeldete Stelle, ohne die automatische Fortschreibung
 	play                            dto.PlayerStateInfo
+	liveItem                        dto.ID // Sender zu play.LiveStreamId
+	playSession                     string
 	nowPlaying, nowViewing          *dto.BaseItemDto
 	item                            *store.Item // FullNowPlayingItem
 	queue                           []dto.QueueItem
@@ -258,26 +260,53 @@ func (m *Manager) Sessions(ctx context.Context, f Filter) (dto.List[dto.SessionI
 
 // end beendet eine Sitzung (ReportSessionEnded); mit nurLeer nur, wenn keine Verbindung mehr besteht (CloseIfNeeded).
 func (m *Manager) end(s *sess, nurLeer bool) {
+	info, ok := m.remove(s, nurLeer)
+	if !ok {
+		return
+	}
+	m.Bus.Publish(event.SessionChanged{Session: info, Ended: true, Lost: nurLeer})
+	m.notify(feedSessions, true)
+}
+
+// remove nimmt eine Sitzung heraus und beendet, was sie abspielt. Reißt nur die Verbindung ab, läuft die Wiedergabe oft weiter: Dann endet sie erst,
+// wenn sich der Client nicht wieder meldet (checkIdle).
+func (m *Manager) remove(s *sess, nurLeer bool) (info dto.SessionInfoDto, ok bool) {
+	s.op.Lock()
+	defer s.op.Unlock()
 	m.mu.Lock()
 	if s.ended || nurLeer && len(s.socks) > 0 {
 		m.mu.Unlock()
-		return
+		return info, false
 	}
 	s.ended = true
 	delete(m.sessions, s.key)
 	delete(m.byID, s.id)
-	info, socks, live := s.dto(m.ServerID), s.socks, s.play.LiveStreamId
-	s.socks = nil
+	info = s.dto(m.ServerID)
+	socks, live, spielt := s.socks, s.play.LiveStreamId, s.nowPlaying != nil
+	s.socks, s.play.LiveStreamId = nil, ""
 	s.stopAuto()
+	var i dto.PlaybackStopInfo
+	switch {
+	case spielt && nurLeer && !m.closed:
+		m.lost[s.id] = s
+		m.startChecks()
+	case spielt:
+		i = s.stopInfo()
+		i.PlaySessionId = s.playSession
+	}
 	m.mu.Unlock()
 	for _, c := range socks {
 		c.close(byeCode, byeText)
 	}
-	if live != "" {
-		m.closeLive(live, s.id)
+	m.leaveLive(live, s.id)
+	if spielt && !nurLeer {
+		ctx, cancel := report(m.ctx)
+		defer cancel()
+		if err := m.stopped(ctx, s, i); err != nil {
+			m.Log.Warn("Wiedergabe der beendeten Sitzung nicht abgeschlossen", "fehler", err)
+		}
 	}
-	m.Bus.Publish(event.SessionChanged{Session: info, Ended: true, Lost: nurLeer})
-	m.notify(feedSessions, true)
+	return info, true
 }
 
 // EndSession beendet eine Sitzung und trennt ihre Verbindungen.

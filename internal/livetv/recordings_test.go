@@ -255,6 +255,57 @@ func TestStreams(t *testing.T) {
 	}
 }
 
+// Eine Sitzung hält ihren Sender in der Pause, aber nicht unbegrenzt ohne Leser.
+func TestPausedStream(t *testing.T) {
+	t.Parallel()
+	s, _, channels := setup(t, 1)
+	t.Cleanup(s.Close)
+	s.InUse = func(string) bool { return true }
+	open := func(n int) (*LiveStream, error) {
+		q, err := s.Sources(t.Context(), channels[n])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.OpenStream(t.Context(), q[0].OpenToken)
+	}
+	a, err := open(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := a.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.closeIdle(time.Now().Add(24 * time.Hour))
+	if !s.StreamOpen(a.ID) {
+		t.Fatal("trotz Leser freigegeben")
+	}
+	r.Close()
+	s.closeIdle(time.Now().Add(pausedTime - time.Minute))
+	if !s.StreamOpen(a.ID) {
+		t.Fatal("in der Pause freigegeben")
+	}
+	ago := time.Now().Add(-pausedTime / 2)
+	quiet := func(at time.Time) {
+		a.shared.mu.Lock()
+		a.shared.last = at
+		a.shared.mu.Unlock()
+		a.used.Store(at.UnixNano())
+	}
+	if quiet(ago); s.evict(a.tuner) {
+		t.Error("der Angehaltene verliert seinen Sender an einen anderen")
+	}
+	quiet(ago.Add(-pausedTime))
+	b, err := open(1)
+	if err != nil || s.StreamOpen(a.ID) {
+		t.Fatalf("der vergessene Sender belegt den Tuner: %v", err)
+	}
+	s.closeIdle(time.Now().Add(pausedTime + time.Minute))
+	if s.StreamOpen(b.ID) {
+		t.Error("ohne Leser nicht freigegeben")
+	}
+}
+
 func addProgram(t *testing.T, s *Service, c *store.Item, id, name string, start, length time.Duration, edit func(i *store.Item)) *store.Item {
 	t.Helper()
 	at := time.Now().Add(start)

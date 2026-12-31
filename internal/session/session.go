@@ -54,6 +54,8 @@ type Deps struct {
 	MediaSource func(ctx context.Context, i *store.Item, mediaSourceID, liveStreamID string) (*dto.MediaSourceInfo, error)
 	// CloseLiveStream gibt einen Live-Stream frei.
 	CloseLiveStream func(id string)
+	// LiveStreamOpen meldet, ob es einen Live-Stream gibt; ohne sie gilt jede Kennung.
+	LiveStreamOpen func(id string) bool
 	// InstantMix liefert zu einem Eintrag passende Musik für PlayInstantMix.
 	InstantMix func(ctx context.Context, i *store.Item, u *store.User) ([]*store.Item, error)
 	// Tasks liefert die geplanten Aufgaben für das Dashboard.
@@ -75,7 +77,8 @@ type Manager struct {
 	caps     map[string]*dto.ClientCapabilitiesDto // je Gerät, nur im Speicher wie im Original
 	admins   map[dto.ID]bool
 	touched  map[dto.ID]time.Time
-	live     map[string]map[string]string // Live-Stream → Sitzung ↔ Wiedergabe
+	live     map[string]map[string]string // offener Live-Stream → Sitzung → Wiedergabe
+	lost     map[string]*sess             // Verbindung abgerissen, während etwas lief: beendet, wenn sich der Client nicht wieder meldet
 	idle     *time.Timer
 	inactive *time.Timer
 
@@ -97,7 +100,8 @@ func New(d Deps) *Manager {
 		d.Bus = &event.Bus{}
 	}
 	m := &Manager{Deps: d, work: make(chan func(context.Context), 1024), sessions: map[string]*sess{}, byID: map[string]*sess{},
-		caps: map[string]*dto.ClientCapabilitiesDto{}, admins: map[dto.ID]bool{}, touched: map[dto.ID]time.Time{}, live: map[string]map[string]string{}}
+		caps: map[string]*dto.ClientCapabilitiesDto{}, admins: map[dto.ID]bool{}, touched: map[dto.ID]time.Time{}, live: map[string]map[string]string{},
+		lost: map[string]*sess{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.library.m, m.changes.m, m.refresh.m = m, m, m
 	m.feeds = m.newFeeds()
@@ -167,6 +171,7 @@ func (m *Manager) Shutdown(restart bool) {
 	clear(m.sessions)
 	clear(m.byID)
 	clear(m.live)
+	clear(m.lost)
 	for _, t := range []*time.Timer{m.idle, m.inactive} {
 		if t != nil {
 			t.Stop()
