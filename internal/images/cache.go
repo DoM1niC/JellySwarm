@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -56,7 +58,7 @@ func (c *cache) reserve(n int64) bool {
 	full := c.size+n > c.max
 	if !c.busy && (c.swept.IsZero() || full && time.Since(c.swept) > time.Minute) {
 		c.busy = true
-		go c.sweep()
+		go rescue.Do(c.log, "Aufräumen der Bilder", c.sweep)
 	}
 	if full {
 		return false

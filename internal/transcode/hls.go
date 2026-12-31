@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 // hlsSession liest eine Anfrage an main, live oder ein Segment. Den Parameter container kennt nur live; sonst darf er alles
@@ -377,6 +378,6 @@ func (s *Service) ServeStopEncoding(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.bg.Go(func() { s.Stop(device, session) })
+	s.bg.Go(func() { rescue.Do(s.log, "Beenden einer Umwandlung", func() { s.Stop(device, session) }) })
 	w.WriteHeader(http.StatusNoContent)
 }
