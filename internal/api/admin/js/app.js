@@ -11,6 +11,7 @@ const menu = [
   { title: 'Verwalten' },
   { path: 'users', name: 'Benutzer', sym: 'users', load: () => import('./users.js') },
   { path: 'libraries', name: 'Bibliotheken', sym: 'folder', load: () => import('./libraries.js') },
+  { path: 'livetv', name: 'Live-TV', sym: 'tv', load: () => import('./livetv.js') },
   { path: 'reports', name: 'Meldungen', sym: 'flag', load: () => import('./reports.js'), count: true },
   { path: 'devices', name: 'Geräte', sym: 'device', load: () => import('./manage.js'), page: 'devices' },
   { path: 'servers', name: 'Verbundene Server', sym: 'link', load: () => import('./servers.js') },
