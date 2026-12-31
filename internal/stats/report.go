@@ -3,6 +3,7 @@ package stats
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -156,7 +157,7 @@ func (r *ranking) list(sort string) dto.List[Row] {
 func first(l dto.List[Row]) dto.List[Row] { return l[:min(len(l), topRows)] }
 
 // titleOf ordnet eine Wiedergabe dem Titel zu, unter dem sie in Ranglisten steht: Folgen der Serie, Musik dem Album. Serien ohne Kennung stammen aus alten Aufzeichnungen
-// gelöschter Folgen, sie finden über den Namen zusammen.
+// gelöschter Folgen, sie finden über den Namen zusammen. Bei Alben steht statt ihrer Kennung noch die eines Titels daraus, siehe albumIDs.
 func titleOf(p *store.Playback, series map[string]dto.ID) (key string, id dto.ID, name string, kind store.Kind) {
 	switch {
 	case p.Kind == dto.BaseItemKindEpisode && p.SeriesName != "":
@@ -165,9 +166,48 @@ func titleOf(p *store.Playback, series map[string]dto.ID) (key string, id dto.ID
 		}
 		return "s" + strings.ToLower(p.SeriesName) + id.String(), id, p.SeriesName, dto.BaseItemKindSeries
 	case p.Kind == dto.BaseItemKindAudio && p.SeriesName != "":
-		return "a" + strings.ToLower(p.SeriesName), dto.EmptyID, p.SeriesName, dto.BaseItemKindMusicAlbum
+		return "a" + strings.ToLower(p.SeriesName), p.ItemID, p.SeriesName, dto.BaseItemKindMusicAlbum
 	}
 	return "i" + p.ItemID.String(), p.ItemID, p.Name, p.Kind
+}
+
+// albumIDs setzt bei Alben die Kennung ein; aufgezeichnet ist nur der Titel. Gibt es ihn nicht mehr, bleibt sie leer.
+func (s *Service) albumIDs(ctx context.Context, l dto.List[Row]) error {
+	var ids []dto.ID
+	for _, r := range l {
+		if r.Kind == dto.BaseItemKindMusicAlbum {
+			ids = append(ids, r.Id)
+		}
+	}
+	albums := map[dto.ID]dto.ID{} // Titel → Album
+	above := map[dto.ID][]dto.ID{}
+	for step := 0; len(ids) > 0 && step < 3; step++ { // Album / CD 1 / Titel
+		items, err := s.Store.Items(ctx, ids, store.Load{})
+		if err != nil {
+			return err
+		}
+		next := map[dto.ID][]dto.ID{}
+		for _, i := range items {
+			titles := above[i.ID]
+			if step == 0 {
+				titles = []dto.ID{i.ID}
+			}
+			if i.Kind == dto.BaseItemKindMusicAlbum {
+				for _, t := range titles {
+					albums[t] = i.ID
+				}
+			} else if !i.ParentID.IsEmpty() {
+				next[i.ParentID] = append(next[i.ParentID], titles...)
+			}
+		}
+		above, ids = next, slices.Collect(maps.Keys(next))
+	}
+	for n := range l {
+		if l[n].Kind == dto.BaseItemKindMusicAlbum {
+			l[n].Id = albums[l[n].Id]
+		}
+	}
+	return nil
 }
 
 func seriesIDs(l []*store.Playback) map[string]dto.ID {
@@ -285,7 +325,7 @@ func (s *Service) Overview(ctx context.Context, f store.PlaybackFilter, loc *tim
 	o.Totals = all.sum()
 	o.Methods, o.Clients, o.Reasons = shares(methods), shares(clients), shares(reasons)
 	o.MovieRows, o.SeriesRows, o.UserRows, o.Albums = first(movies.list("plays")), first(series.list("seconds")), first(users.list("seconds")), first(albums.list("plays"))
-	return o, nil
+	return o, s.albumIDs(ctx, o.Albums)
 }
 
 func shares(m map[string]*Share) dto.List[Share] {
@@ -392,7 +432,8 @@ func (s *Service) Titles(ctx context.Context, f store.PlaybackFilter, what, sort
 		key, id, name, kind := titleOf(p, ids)
 		r.add(key, p, id, name, kind)
 	}
-	return r.list(sort), nil
+	rows := r.list(sort)
+	return rows, s.albumIDs(ctx, rows)
 }
 
 // Viewer ist, wie ein Benutzer einen Titel gesehen hat.

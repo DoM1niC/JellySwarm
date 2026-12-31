@@ -179,6 +179,42 @@ func TestRecord(t *testing.T) {
 	}
 }
 
+func TestReportAlbums(t *testing.T) {
+	s := fresh(t)
+	item := func(kind store.Kind, parent dto.ID, name string) dto.ID {
+		i := &store.Item{ID: dto.NewID(), ParentID: parent, Kind: kind, Name: name, IsFolder: kind != dto.BaseItemKindAudio, DateCreated: dto.Now(), DateModified: dto.Now()}
+		if err := s.Store.Save(t.Context(), i); err != nil {
+			t.Fatal(err)
+		}
+		return i.ID
+	}
+	one, two := item(dto.BaseItemKindMusicAlbum, dto.EmptyID, "Eins"), item(dto.BaseItemKindMusicAlbum, dto.EmptyID, "Zwei")
+	for name, track := range map[string]dto.ID{"Eins": item(dto.BaseItemKindAudio, one, "Lied"), "Zwei": item(dto.BaseItemKindAudio, item(dto.BaseItemKindFolder, two, "CD 1"), "Lied"), "Weg": dto.NewID()} {
+		if err := s.Store.SavePlaybacks(t.Context(), &store.Playback{ID: dto.NewID(), UserID: dto.NewID(), ItemID: track, Kind: dto.BaseItemKindAudio, Name: "Lied", SeriesName: name, Started: dto.Now(), Ended: dto.Now(), Seconds: 60, Source: "live"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]dto.ID{"Eins": one, "Zwei": two, "Weg": dto.EmptyID}
+	o, err := s.Overview(t.Context(), store.PlaybackFilter{}, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.Titles(t.Context(), store.PlaybackFilter{}, "music", "plays")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rows := range []dto.List[Row]{o.Albums, l} {
+		if len(rows) != 3 {
+			t.Fatalf("%+v", rows)
+		}
+		for _, r := range rows {
+			if r.Id != want[r.Name] {
+				t.Errorf("%s: %v statt %v", r.Name, r.Id, want[r.Name])
+			}
+		}
+	}
+}
+
 func TestReport(t *testing.T) {
 	s := fresh(t)
 	anna, ben := dto.NewID(), dto.NewID()
