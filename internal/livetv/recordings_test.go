@@ -32,8 +32,11 @@ func (*fakeLibrary) Search(context.Context, library.SearchQuery) ([]dto.RemoteSe
 func (*fakeLibrary) LocalImage(context.Context, *store.Item, dto.ImageType, int) (*store.Image, error) {
 	return nil, os.ErrNotExist
 }
-func (f *fakeLibrary) Delete(context.Context, library.DeleteOptions, ...*store.Item) error {
-	f.deleted.Add(1)
+func (f *fakeLibrary) Delete(_ context.Context, _ library.DeleteOptions, l ...*store.Item) error {
+	for _, i := range l {
+		f.deleted.Add(1)
+		_ = os.Remove(i.Path)
+	}
 	return nil
 }
 func (*fakeLibrary) PauseWatch(...string) func()   { return func() {} }
@@ -441,6 +444,95 @@ func TestRecordingStill(t *testing.T) {
 	}
 	if s.still(i.Path); n.Load() != 1 {
 		t.Error("vorhandenes Bild übergangen")
+	}
+}
+
+// Von einer Serie bleiben nur die neuesten Folgen; die laufende zählt mit, anderes rührt niemand an.
+func TestRecordingKeepUpTo(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t, 1)
+	series := filepath.Join(t.TempDir(), "Serie")
+	if err := os.Mkdir(series, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	folder := &store.Item{ID: dto.NewID(), Kind: dto.BaseItemKindSeries, Name: "Serie", Path: series, IsFolder: true, DateCreated: dto.Now(), DateModified: dto.Now()}
+	if err := s.Store.Save(t.Context(), folder); err != nil {
+		t.Fatal(err)
+	}
+	var timers []Timer
+	file := func(name, rule string, status dto.RecordingStatus, age time.Duration, known bool) {
+		p, at := filepath.Join(series, name), dto.At(time.Now().Add(-age))
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if rule != "" {
+			timers = append(timers, Timer{ID: name, SeriesTimerID: rule, Status: status, StartDate: at, EndDate: at, RecordingPath: p})
+		}
+		if known {
+			i := &store.Item{ID: dto.NewID(), ParentID: folder.ID, Kind: dto.BaseItemKindEpisode, Name: name, Path: p, DateCreated: at, DateModified: at}
+			if err := s.Store.Save(t.Context(), i); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	file("neu", "r", dto.RecordingStatusInProgress, 0, true)
+	file("a", "r", dto.RecordingStatusCompleted, time.Hour, true)
+	file("b", "r", dto.RecordingStatusCompleted, 2*time.Hour, true)
+	file("c", "r", dto.RecordingStatusCompleted, 3*time.Hour, true)
+	file("d", "r", dto.RecordingStatusCompleted, 4*time.Hour, false) // die Bibliothek kennt sie noch nicht
+	file("alt", "", "", 20*time.Hour, true)                          // nur in der Bibliothek
+	file("fremd", "andere", dto.RecordingStatusCompleted, 9*time.Hour, false)
+	if err := s.changeTimers(func([]Timer) ([]Timer, bool) { return timers, true }); err != nil {
+		t.Fatal(err)
+	}
+	rule := SeriesTimer{ID: "r", Name: "Serie"}
+	left := func(keep int) string {
+		rule.KeepUpTo = keep
+		if err := s.changeSeries(func([]SeriesTimer) ([]SeriesTimer, bool) { return []SeriesTimer{rule}, true }); err != nil {
+			t.Fatal(err)
+		}
+		s.keepUpTo(t.Context(), &timers[0], timers[0].RecordingPath, series)
+		l, err := os.ReadDir(series)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range l {
+			names = append(names, e.Name())
+		}
+		return strings.Join(names, " ")
+	}
+	for _, x := range []struct {
+		keep int
+		want string
+	}{{0, "a alt b c d fremd neu"}, {9, "a alt b c d fremd neu"}, {3, "a b fremd neu"}, {1, "fremd neu"}} {
+		if got := left(x.keep); got != x.want {
+			t.Errorf("behalten %d: %s, erwartet %s", x.keep, got, x.want)
+		}
+	}
+}
+
+// Der Titel im Dateinamen stammt aus dem Netz und darf nie als eigenes Argument oder Befehl ankommen.
+func TestRecordingPostProcess(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t, 1)
+	dir := t.TempDir()
+	script, out, path := filepath.Join(dir, "nach.sh"), filepath.Join(dir, "aus"), filepath.Join(dir, `Film "$(touch x)" ; -rf.ts`)
+	if err := os.WriteFile(script, []byte(`printf '%s|' "$@" > "$(dirname "$0")/aus"`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := *s.Config.LiveTv()
+	o.RecordingPostProcessor, o.RecordingPostProcessorArguments = "/bin/sh", `"`+script+`" fest "{path}"`
+	if err := s.SaveConfig(&o); err != nil {
+		t.Fatal(err)
+	}
+	s.postProcess(path)
+	b, err := os.ReadFile(out)
+	if want := "fest|" + path + "|"; err != nil || string(b) != want {
+		t.Errorf("Argumente %q, erwartet %q (%v)", b, want, err)
+	}
+	if s.Library.(*fakeLibrary).read.Load() != 1 {
+		t.Error("die Datei wird danach nicht neu gelesen")
 	}
 }
 
