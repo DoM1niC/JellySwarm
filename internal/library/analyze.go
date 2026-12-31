@@ -66,7 +66,7 @@ func (s *Service) Analyze(ctx context.Context, i *store.Item, o RefreshOptions) 
 	}
 	switch {
 	case i.Kind == dto.BaseItemKindBook:
-		return x.book(i)
+		return x.book(ctx, i)
 	case i.Kind == dto.BaseItemKindPhoto && file:
 		return x.photo(i)
 	case !i.IsVideo() && !i.IsAudio(), i.Data.IsPlaceHolder, !file && !remote:

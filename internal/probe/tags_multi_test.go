@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -222,17 +223,33 @@ func TestPages(t *testing.T) {
 		"pdf":  {write("a.pdf", []byte("%PDF-1.4\n1 0 obj<</Type/Pages/Count 7/Kids[<</X<</Count 99>>>>]>>endobj 2 0 obj<</Type/Pages /Parent 1 0 R/Count 3>>endobj")), 7},
 		"pdf5": {write("b.pdf", append([]byte("%PDF-1.5\n5 0 obj<</Type/ObjStm/N 2/First 9/Length 80>>stream\r\n"), packed.Bytes()...)), 12},
 	} {
-		if n, err := Pages(c.path); err != nil || n != c.want {
+		if n, err := Pages(t.Context(), c.path); err != nil || n != c.want {
 			t.Errorf("%s: %d Seiten, erwartet %d (%v)", name, n, c.want, err)
 		}
 	}
 	for name, b := range map[string][]byte{"7z": []byte("7z\xbc\xaf\x27\x1c rest"), "leer": nil, "pdf": []byte("%PDF-1.4 nichts")} {
-		if _, err := Pages(write("x", b)); !errors.Is(err, ErrUnsupported) {
+		if _, err := Pages(t.Context(), write("x", b)); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := Pages(write("y", append([]byte("Rar!\x1a\x07\x00"), rar4Block(0x73, 0x80, 13, make([]byte, 6))...))); err == nil {
+	if _, err := Pages(t.Context(), write("y", append([]byte("Rar!\x1a\x07\x00"), rar4Block(0x73, 0x80, 13, make([]byte, 6))...))); err == nil {
 		t.Error("verschlüsseltes Archiv ohne Fehler")
+	}
+
+	// Viele Verweise auf denselben gepackten Inhalt: Er wird nur einmal gelesen.
+	packed.Reset()
+	pw = zlib.NewWriter(&packed)
+	_, _ = pw.Write(append([]byte("<</Type/Pages/Count 5>>"), make([]byte, 4<<20)...))
+	_ = pw.Close()
+	group := strings.Repeat("/Type/ObjStm ", 300) + "stream\n" + packed.String()
+	path, at := write("c.pdf", []byte("%PDF-1.5\n"+strings.Repeat(group, 10))), time.Now()
+	if n, err := Pages(t.Context(), path); n != 5 || err != nil || time.Since(at) > 3*time.Second {
+		t.Errorf("gleiche Inhalte: %d Seiten nach %v, %v", n, time.Since(at), err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Pages(ctx, path); !errors.Is(err, context.Canceled) {
+		t.Errorf("abgebrochen: %v", err)
 	}
 }
 
@@ -242,9 +259,9 @@ func FuzzPages(f *testing.F) {
 	f.Add([]byte("%PDF-1.4\n<</Type/Pages/Count 7>>"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		defer time.AfterFunc(5*time.Second, func() { panic("hängt") }).Stop()
-		_, _ = rar4Entries(bytes.NewReader(b), int64(len(b)))
-		_, _ = rar5Entries(bytes.NewReader(b), int64(len(b)))
-		_, _ = pdfPages(bytes.NewReader(b), int64(len(b)))
+		_, _ = rar4Entries(t.Context(), bytes.NewReader(b), int64(len(b)))
+		_, _ = rar5Entries(t.Context(), bytes.NewReader(b), int64(len(b)))
+		_, _ = pdfPages(t.Context(), bytes.NewReader(b), int64(len(b)))
 	})
 }
 

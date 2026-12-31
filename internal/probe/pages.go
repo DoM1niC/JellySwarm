@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -14,11 +15,17 @@ import (
 	"strconv"
 )
 
-const maxBookEntries = 100_000
+const (
+	maxBookEntries = 100_000
+	maxBookBlocks  = 1_000_000 // Köpfe eines RAR-Archivs, auch solche ohne Datei
+	maxPDFStreams  = 20_000
+	maxPDFUnpacked = 512 << 20 // entpackte Objekte eines PDFs zusammen
+	maxPDFSearch   = 1 << 30   // Bytes, in denen nach den Grenzen der Knoten gesucht wird
+)
 
 // Pages zählt die Seiten eines Comics (Bilder im ZIP-, TAR- oder RAR-Archiv) oder PDFs. Entscheidend ist der Inhalt, nicht die Endung.
 // 7z lässt sich nicht lesen (ErrUnsupported).
-func Pages(path string) (int, error) {
+func Pages(ctx context.Context, path string) (int, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, err
@@ -48,14 +55,17 @@ func Pages(path string) (int, error) {
 		}
 		return n, nil
 	case bytes.HasPrefix(head, []byte("Rar!\x1a\x07\x00")):
-		return rar4Entries(f, st.Size())
+		return rar4Entries(ctx, f, st.Size())
 	case bytes.HasPrefix(head, []byte("Rar!\x1a\x07\x01\x00")):
-		return rar5Entries(f, st.Size())
+		return rar5Entries(ctx, f, st.Size())
 	case bytes.Contains(head, []byte("%PDF-")):
-		return pdfPages(f, st.Size())
+		return pdfPages(ctx, f, st.Size())
 	case len(head) >= 262 && string(head[257:262]) == "ustar":
 		t := tar.NewReader(f)
 		for n := 0; ; {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
 			e, err := t.Next()
 			if errors.Is(err, io.EOF) || n >= maxBookEntries {
 				return n, nil
@@ -73,8 +83,12 @@ func Pages(path string) (int, error) {
 
 var errArchive = errors.New("beschädigtes oder verschlüsseltes Archiv")
 
-func rar4Entries(r io.ReaderAt, size int64) (n int, err error) {
-	for at := int64(7); at+7 <= size && n < maxBookEntries; {
+func rar4Entries(ctx context.Context, r io.ReaderAt, size int64) (n int, err error) {
+	at := int64(7)
+	for blocks := 0; at+7 <= size && n < maxBookEntries && blocks < maxBookBlocks; blocks++ {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		var h [36]byte
 		k, err := r.ReadAt(h[:], at)
 		if err != nil && !errors.Is(err, io.EOF) {
@@ -109,8 +123,12 @@ func rar4Entries(r io.ReaderAt, size int64) (n int, err error) {
 	return n, nil
 }
 
-func rar5Entries(r io.ReaderAt, size int64) (n int, err error) {
-	for at := int64(8); at+7 <= size && n < maxBookEntries; {
+func rar5Entries(ctx context.Context, r io.ReaderAt, size int64) (n int, err error) {
+	at := int64(8)
+	for blocks := 0; at+7 <= size && n < maxBookEntries && blocks < maxBookBlocks; blocks++ {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		b := make([]byte, 64) // reicht für die Felder am Anfang jedes Kopfes
 		k, err := r.ReadAt(b, at)
 		if err != nil && !errors.Is(err, io.EOF) {
@@ -165,29 +183,48 @@ var (
 	pdfContent = regexp.MustCompile(`stream\r?\n`)
 )
 
-// pdfPages sucht den obersten Knoten des Seitenbaums: Er hat die größte Zahl. Neuere PDFs verstecken ihn in gepackten Objekten.
-func pdfPages(r io.ReaderAt, size int64) (int, error) {
+// pdfPages sucht den obersten Knoten des Seitenbaums: Er hat die größte Zahl. Neuere PDFs verstecken ihn in gepackten Objekten. Sind die Grenzen
+// erreicht, gilt das bis dahin Gefundene.
+func pdfPages(ctx context.Context, r io.ReaderAt, size int64) (int, error) {
 	const window, overlap = 4 << 20, 512 << 10 // ein Knoten kann viele Verweise enthalten
-	best := 0
+	best, search, unpacked := 0, maxPDFSearch, int64(0)
+	seen := map[int64]bool{} // Anfänge schon entpackter Objekte
 	buf := make([]byte, window)
+	var obj bytes.Buffer
 	for at := int64(0); at < size; at += window - overlap {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		n, err := r.ReadAt(buf, at)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return 0, err
 		}
 		b := buf[:n]
-		best = max(best, pdfTreeCount(b))
+		best = max(best, pdfTreeCount(b, &search))
 		for _, m := range pdfStream.FindAllIndex(b, -1) {
+			if len(seen) >= maxPDFStreams || unpacked >= maxPDFUnpacked {
+				break
+			}
 			c := pdfContent.FindIndex(b[m[1]:min(len(b), m[1]+4096)])
 			if c == nil {
 				continue
 			}
-			z, err := zlib.NewReader(io.NewSectionReader(r, at+int64(m[1]+c[1]), size))
+			start := at + int64(m[1]+c[1])
+			if seen[start] {
+				continue
+			}
+			seen[start] = true
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+			z, err := zlib.NewReader(io.NewSectionReader(r, start, size))
 			if err != nil {
 				continue
 			}
-			obj, _ := io.ReadAll(io.LimitReader(z, window))
-			best = max(best, pdfTreeCount(obj))
+			obj.Reset()
+			n, _ := io.Copy(&obj, io.LimitReader(z, window))
+			unpacked += n
+			best = max(best, pdfTreeCount(obj.Bytes(), &search))
 		}
 	}
 	if best == 0 {
@@ -196,9 +233,14 @@ func pdfPages(r io.ReaderAt, size int64) (int, error) {
 	return best, nil
 }
 
-func pdfTreeCount(b []byte) (best int) {
+// pdfTreeCount liefert die größte Seitenzahl in b; search zählt herunter, wie viel dafür noch durchsucht werden darf.
+func pdfTreeCount(b []byte, search *int) (best int) {
 	for _, m := range pdfTree.FindAllIndex(b, 10_000) {
+		if *search <= 0 {
+			break
+		}
 		start, end := pdfDict(b, m[0])
+		*search -= end - start
 		if c := pdfCount.FindSubmatch(b[start:end]); c != nil {
 			n, _ := strconv.Atoi(string(c[1]))
 			best = max(best, n)

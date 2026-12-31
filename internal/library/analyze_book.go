@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,12 +12,12 @@ import (
 )
 
 // book: Bei Büchern zählt eine Seite als 10000 Schritte „Laufzeit“, damit der Lesestand passt (ProbeProvider.FetchBookInfo).
-func (x *analyzer) book(i *store.Item) error {
+func (x *analyzer) book(ctx context.Context, i *store.Item) error {
 	switch ext := strings.ToLower(filepath.Ext(i.Path)); {
 	case ext == ".epub":
 		i.RunTimeTicks = dto.P(int64(dto.TicksPerSecond)) // der Lesestand ist ein Anteil
 	case slices.Contains([]string{".cb7", ".cbr", ".cbt", ".cbz", ".pdf"}, ext):
-		n, err := probe.Pages(i.Path)
+		n, err := probe.Pages(ctx, i.Path)
 		if err != nil {
 			return err
 		}
