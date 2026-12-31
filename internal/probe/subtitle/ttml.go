@@ -17,6 +17,7 @@ import (
 const (
 	ttmlNamespace = "http://www.w3.org/ns/ttml"
 	maxXMLDepth   = 64
+	maxXMLNodes   = 1_000_000
 )
 
 // node ist ein Knoten des Dokuments; Text hat keinen Namen. Namensräume spielen beim Lesen keine Rolle, damit auch
@@ -64,7 +65,10 @@ func parseXML(s string) (*node, error) {
 	d.Entity = xml.HTMLEntity
 	root := &node{}
 	cur, depth := root, 0
-	for {
+	for count := 0; ; count++ {
+		if count > maxXMLNodes {
+			return nil, ErrSize
+		}
 		t, err := d.Token()
 		if errors.Is(err, io.EOF) {
 			break
@@ -106,7 +110,7 @@ func removeControl(s string) string {
 
 var bareAmpersand = regexp.MustCompile(`&(amp;)?`)
 
-func parseTTML(lines []string) (*Subtitle, error) {
+func parseTTML(g *guard, lines []string) (*Subtitle, error) {
 	text := strings.TrimSpace(removeControl(strings.Join(lines, "\n")))
 	doc, err := parseXML(text)
 	if err != nil {
@@ -129,7 +133,11 @@ func parseTTML(lines []string) (*Subtitle, error) {
 	}
 	top := topRegions(doc)
 	var lastEnd time.Duration
+	size := 0
 	for _, p := range doc.find("p") {
+		if g.stop(size) {
+			return nil, g.err
+		}
 		start, end, ok := ttmlTimes(p, lastEnd, rate)
 		if !ok {
 			continue
@@ -137,7 +145,8 @@ func parseTTML(lines []string) (*Subtitle, error) {
 		var b strings.Builder
 		readTTML(&b, p, styles)
 		c := Cue{Start: start, End: end, Style: p.inherited("style"), Region: p.inherited("region")}
-		c.Text = b.String()
+		c.Text = clip(b.String(), maxText)
+		size += len(c.Text)
 		if c.Region != "" {
 			if i := slices.Index(ttmlRegions, c.Region); i >= 0 {
 				if i != 1 {
@@ -245,6 +254,9 @@ func ttmlTime(s string, rate float64) (time.Duration, bool) {
 // readTTML schreibt den Inhalt eines <p> mit <i>, <b>, <u> und <font>.
 func readTTML(b *strings.Builder, n *node, styles map[string]*node) {
 	for _, c := range n.children {
+		if b.Len() > maxText {
+			return
+		}
 		switch c.name {
 		case "":
 			b.WriteString(c.text)
@@ -253,10 +265,11 @@ func readTTML(b *strings.Builder, n *node, styles map[string]*node) {
 		case "span":
 			style := styles[c.attr("style")]
 			get := func(name string) string {
-				if v := c.attr(name); v != "" || style == nil {
-					return v
+				v := c.attr(name)
+				if v == "" && style != nil {
+					v = style.attr(name)
 				}
-				return style.attr(name)
+				return clip(v, maxName)
 			}
 			var open, end string
 			add := func(o, e string) { open, end = open+o, e+end }
@@ -328,8 +341,11 @@ func ttmlStyles(header string) []scriptStyle {
 	var out []scriptStyle
 	for _, n := range doc.find("style") {
 		id := n.attr("id")
-		if id == "" || strings.ContainsAny(id, ",\n") {
+		if id == "" || len(id) > maxName || strings.ContainsAny(id, ",\n") {
 			continue
+		}
+		if len(out) >= maxStyles {
+			break
 		}
 		s := scriptStyle{
 			name: id, font: "Arial", size: 20, scaleX: 100, scaleY: 100, outlineWidth: 2, shadow: 2, primary: white,
@@ -356,7 +372,7 @@ func escapeXML(s string) string {
 	return strings.NewReplacer("&#xA;", "\n", "&#34;", "&quot;", "&#39;", "'").Replace(b.String())
 }
 
-func writeTTML(s *Subtitle) string {
+func writeTTML(g *guard, s *Subtitle) string {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="utf-8"?>
 <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:timeBase="media" xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="en" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
@@ -366,7 +382,7 @@ func writeTTML(s *Subtitle) string {
     </metadata>
     <styling>
 `)
-	var names []string
+	var names styleNames
 	body := "<body>"
 	if strings.Contains(s.Header, assStyles) || strings.Contains(s.Header, ssaStyles) {
 		for _, st := range scriptStyles(s.Header) {
@@ -379,7 +395,7 @@ func writeTTML(s *Subtitle) string {
 			}
 			fmt.Fprintf(&b, "      <style xml:id=\"%s\" tts:fontFamily=\"%s\" tts:fontWeight=\"%s\" tts:fontStyle=\"%s\" tts:color=\"%s\" tts:fontSize=\"%s\" />\n",
 				escapeXML(st.name), escapeXML(st.font), weight, slant, st.primary.hex(), number(st.size))
-			names = append(names, st.name)
+			names.add(st.name)
 		}
 	} else {
 		body = `<body style="s0">`
@@ -394,13 +410,16 @@ func writeTTML(s *Subtitle) string {
 	}
 	b.WriteString("    </layout>\n  </head>\n  " + body + "\n    <div>\n")
 	for i, c := range s.Cues {
+		if g.stop(b.Len()) {
+			break
+		}
 		text := removeControl(c.Text)
 		region := ""
 		if len(text) > 5 && strings.HasPrefix(text, `{\an`) && text[5] == '}' && text[4] >= '1' && text[4] <= '9' {
 			region = fmt.Sprintf(` region="%s"`, ttmlRegions[text[4]-'1'])
 		}
 		style := ""
-		if slices.Contains(names, c.Extra) {
+		if names.known[c.Extra] {
 			style = ` style="` + escapeXML(c.Extra) + `"`
 		}
 		fmt.Fprintf(&b, "      <p begin=\"%s\" xml:id=\"p%d\" end=\"%s\"%s%s>%s</p>\n", ttmlStamp(c.Start), i, ttmlStamp(c.End), region, style, markupToTTML(removeOverrides(text)))

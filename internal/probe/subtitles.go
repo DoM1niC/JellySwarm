@@ -412,6 +412,10 @@ func (s *Service) Subtitles(ctx context.Context, source *dto.MediaSourceInfo, in
 	if !same && (!text || !subtitle.CanWrite(format)) {
 		return SubtitleContent{}, fmt.Errorf("%w: %s nach %s", ErrUnsupported, file.Format, format)
 	}
+	if err := s.texts.Acquire(ctx, 1); err != nil {
+		return SubtitleContent{}, err
+	}
+	defer s.texts.Release(1)
 	data, err := s.readSubtitle(ctx, file.Path)
 	if err != nil {
 		return SubtitleContent{}, err
@@ -425,7 +429,7 @@ func (s *Service) Subtitles(ctx context.Context, source *dto.MediaSourceInfo, in
 		}
 		data = out
 	}
-	data, err = subtitle.Convert(data, file.Format, format, w)
+	data, err = subtitle.Convert(ctx, data, file.Format, format, w)
 	return SubtitleContent{Data: data}, err
 }
 

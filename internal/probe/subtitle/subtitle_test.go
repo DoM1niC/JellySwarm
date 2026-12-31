@@ -1,7 +1,10 @@
 package subtitle
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -151,7 +154,7 @@ func TestConvert(t *testing.T) {
 		"laufend":       {srt, "srt", "json", Window{StartTicks: 2 * 1e7, EndTicks: 5 * 1e7}, []string{`"StartPositionTicks":0,"EndPositionTicks":5000000}]}`}},
 		"ssa nach ass":  {"unverändert", "ssa", "ass", Window{}, []string{"unverändert"}},
 	} {
-		out, err := Convert([]byte(c.in), c.from, c.to, c.window)
+		out, err := Convert(t.Context(), []byte(c.in), c.from, c.to, c.window)
 		if (err != nil) != (c.want == nil) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -181,7 +184,7 @@ func TestTTML(t *testing.T) {
 		!strings.Contains(string(out), `{\an8}Eins & {\i1}{\c&H00ffff&}zwei{\c}{\i0}\Ndrei`) {
 		t.Errorf("ass:\n%s", out)
 	}
-	srt, _ := Convert([]byte("1\n00:00:01,000 --> 00:00:02,000\n{\\an7}<i>a <b>b</b></i>\n"), "srt", "ttml", Window{})
+	srt, _ := Convert(t.Context(), []byte("1\n00:00:01,000 --> 00:00:02,000\n{\\an7}<i>a <b>b</b></i>\n"), "srt", "ttml", Window{})
 	back, err := Parse(srt, "ttml")
 	if err != nil {
 		t.Fatal(err)
@@ -228,14 +231,49 @@ func TestConvertConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
-			first, err := Convert(source(i), "srt", "vtt", Window{})
-			second, _ := Convert(source(i), "srt", "vtt", Window{})
+			first, err := Convert(t.Context(), source(i), "srt", "vtt", Window{})
+			second, _ := Convert(t.Context(), source(i), "srt", "vtt", Window{})
 			if err != nil || string(first) != string(second) || !strings.Contains(string(first), fmt.Sprintf("S%dC499", i)) {
 				t.Errorf("Spur %d: %v", i, err)
 			}
 		})
 	}
 	wg.Wait()
+}
+
+// Sehr große und ungewöhnlich gebaute Dateien dürfen weder lange rechnen noch viel mehr ausgeben, als sie enthalten.
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	const head = "1\n00:00:01,000 --> 00:00:09,000\n"
+	fill := func(part string) string { return strings.Repeat(part, 4<<20/len(part)) }
+	event := "[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,"
+	for _, c := range []struct{ name, from, to, in string }{
+		{"Zeilen", "srt", "vtt", head + fill("abcdefghij\n")},
+		{"Anweisungen", "srt", "vtt", head + fill(`{\a}bcdef`)},
+		{"Schriften", "srt", "ass", head + fill("<font size=1>")},
+		{"Schriften in ssa", "ssa", "srt", event + fill(`{\i1\fnA}x`)},
+		{"Kommas", "ass", "srt", event + fill(",")},
+		{"Zeilen in vtt", "vtt", "srt", "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n" + fill("abc\n")},
+		{"Stil", "ttml", "vtt", `<tt><head><style id="s" fontFamily="` + strings.Repeat("A", 1<<20) + `"/></head><body><p begin="1s">` + fill(`<span style="s">x</span>`) + `</p></body></tt>`},
+	} {
+		at := time.Now()
+		out, err := Convert(t.Context(), []byte(c.in), c.from, c.to, Window{})
+		if d := time.Since(at); err != nil || len(out) == 0 || len(out) > 4*maxText || d > 10*time.Second {
+			t.Errorf("%s: %d Bytes nach %v, %v", c.name, len(out), d, err)
+		}
+	}
+	if _, err := Convert(t.Context(), bytes.Repeat([]byte("\n"), maxLines+1), "srt", "vtt", Window{}); !errors.Is(err, ErrSize) {
+		t.Errorf("zu viele Zeilen: %v", err)
+	}
+	if got := clip("aü", 2); got != "a" {
+		t.Errorf("gekürzt: %q", got)
+	}
+	// Bricht der Client ab, endet auch die Umwandlung.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Convert(ctx, []byte(head+strings.Repeat("a\n", 1000)), "srt", "vtt", Window{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("abgebrochen: %v", err)
+	}
 }
 
 func TestJSONShape(t *testing.T) {
@@ -254,7 +292,7 @@ func FuzzConvert(f *testing.F) {
 		f.Add(b, uint8(0), uint8(1))
 	}
 	formats := []string{"srt", "vtt", "ass", "ssa", "ttml", "json"}
-	f.Fuzz(func(_ *testing.T, b []byte, from, to uint8) {
-		_, _ = Convert(b, formats[int(from)%5], formats[int(to)%6], Window{StartTicks: 1e7})
+	f.Fuzz(func(t *testing.T, b []byte, from, to uint8) {
+		_, _ = Convert(t.Context(), b, formats[int(from)%5], formats[int(to)%6], Window{StartTicks: 1e7})
 	})
 }

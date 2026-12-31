@@ -8,7 +8,7 @@ import (
 )
 
 // parseSRT ist absichtlich großzügig: fehlende Nummern, fehlende Leerzeilen und Leerzeilen im Text kommen oft vor.
-func parseSRT(lines []string) *Subtitle {
+func parseSRT(g *guard, lines []string) *Subtitle {
 	const (
 		number = iota
 		times
@@ -16,6 +16,8 @@ func parseSRT(lines []string) *Subtitle {
 	)
 	out := &Subtitle{}
 	cur, last := &Cue{}, (*Cue)(nil)
+	var text strings.Builder // Text von cur
+	add := func(s string) { text.WriteString(clip(s, maxText-min(text.Len(), maxText))) }
 	expect, renumber, frames := number, false, true
 
 	read := func(line string, into *Cue) bool {
@@ -34,8 +36,10 @@ func parseSRT(lines []string) *Subtitle {
 	isTime := func(line string) bool { return read(strings.TrimSpace(line), nil) }
 	isText := func(line string) bool { return strings.TrimSpace(line) != "" && !isInteger(line) && !isTime(line) }
 	flush := func() {
+		cur.Text = text.String()
 		out.Cues = append(out.Cues, *cur)
 		last, cur = &out.Cues[len(out.Cues)-1], &Cue{}
+		text.Reset()
 	}
 	at := func(i int) string {
 		if i < len(lines) {
@@ -45,12 +49,15 @@ func parseSRT(lines []string) *Subtitle {
 	}
 
 	for i := range lines {
+		if g.stop(0) {
+			return out
+		}
 		line := strings.Trim(trimEnd(lines[i]), "\u007F")
 		next, next2, next3 := at(i+1), at(i+2), at(i+3)
 
 		if expect == number && isTime(line) {
 			expect, renumber = times, true
-		} else if cur.Text != "" && expect == body && isTime(line) {
+		} else if text.Len() > 0 && expect == body && isTime(line) {
 			flush()
 			expect, renumber = times, true
 		}
@@ -60,11 +67,12 @@ func parseSRT(lines []string) *Subtitle {
 			if n, ok := parseInt(line); ok {
 				cur.Number, expect = n, times
 			} else if strings.TrimSpace(line) != "" && last != nil && strconv.Itoa(last.Number+1) == next2 {
-				last.Text = strings.TrimSpace(last.Text + "\n" + strings.TrimSpace(line))
+				last.Text = clip(strings.TrimSpace(last.Text+"\n"+strings.TrimSpace(line)), maxText)
 			}
 		case times:
 			if read(line, cur) {
-				cur.Text, expect = "", body
+				expect = body
+				text.Reset()
 			} else if strings.TrimSpace(line) != "" {
 				expect = number
 			}
@@ -75,30 +83,30 @@ func parseSRT(lines []string) *Subtitle {
 				cur.Number, _ = parseInt(line)
 				expect = number
 			case read(line, nil):
-				if cur.End > 0 || cur.Text != "" {
+				if cur.End > 0 || text.Len() > 0 {
 					flush()
 				}
 				cur = &Cue{}
 				read(line, cur)
 			case strings.TrimSpace(line) != "" || isText(next) || isText(next2) || next3 == strconv.Itoa(cur.Number+1):
-				if cur.Text != "" {
-					cur.Text += "\n"
+				if text.Len() > 0 {
+					add("\n")
 				}
-				cur.Text += trimEnd(strings.ReplaceAll(line, "\x00", " "))
-			case line == "" && cur.Text == "":
+				add(trimEnd(strings.ReplaceAll(line, "\x00", " ")))
+			case line == "" && text.Len() == 0:
 				if next != "" && (isInteger(next) || isTime(next)) {
 					flush()
 					expect = number
 				}
 			case line == "" && next == "":
-				cur.Text += "\n"
+				add("\n")
 			default:
 				flush()
 				expect = number
 			}
 		}
 	}
-	if cur.Start != 0 || cur.End != 0 || cur.Text != "" || expect == body {
+	if cur.Text = text.String(); cur.Start != 0 || cur.End != 0 || cur.Text != "" || expect == body {
 		out.Cues = append(out.Cues, *cur)
 	}
 	if renumber {
@@ -191,7 +199,7 @@ func srtTimeCode(s string) (d time.Duration, frames, ok bool) {
 	return d, len(parts[3]) == 2 && v[3] <= 30, true
 }
 
-func writeSRT(s *Subtitle) string {
+func writeSRT(g *guard, s *Subtitle) string {
 	var b strings.Builder
 	stamp := func(d time.Duration) string {
 		h, m, sec, ms := clock(d)
@@ -202,6 +210,9 @@ func writeSRT(s *Subtitle) string {
 		return fmt.Sprintf("%s%02d:%02d:%02d,%03d", sign, h, m, sec, ms)
 	}
 	for _, c := range s.Cues {
+		if g.stop(b.Len()) {
+			break
+		}
 		fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n", c.Number, stamp(c.Start), stamp(c.End), c.Text)
 	}
 	return strings.TrimSpace(b.String()) + "\n\n"

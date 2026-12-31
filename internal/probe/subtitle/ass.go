@@ -66,12 +66,12 @@ func (c eventColumns) read(format string, reset bool) eventColumns {
 	return c
 }
 
-func parseASS(lines []string) *Subtitle { return parseScript(lines, true) }
+func parseASS(g *guard, lines []string) *Subtitle { return parseScript(g, lines, true) }
 
-func parseSSA(lines []string) *Subtitle { return parseScript(lines, false) }
+func parseSSA(g *guard, lines []string) *Subtitle { return parseScript(g, lines, false) }
 
 // parseScript liest beide Fassungen. ass behält die Anweisungen im Text, bei ssa werden einfache zu HTML-Auszeichnungen.
-func parseScript(lines []string, plus bool) *Subtitle {
+func parseScript(g *guard, lines []string, plus bool) *Subtitle {
 	out := &Subtitle{}
 	var header, footer strings.Builder
 	columns := defaultColumns
@@ -82,6 +82,9 @@ func parseScript(lines []string, plus bool) *Subtitle {
 	)
 	section := head
 	for _, line := range lines {
+		if g.stop(0) {
+			return out
+		}
 		trimmed := strings.TrimSpace(line)
 		low := strings.ToLower(trimmed)
 		if plus && section == head && startsAny(trimmed, "dialog:", "dialogue:") {
@@ -112,6 +115,7 @@ func parseScript(lines []string, plus bool) *Subtitle {
 			if trimmed == "" || trimmed[0] == ';' {
 				continue
 			}
+			line, low = clip(line, maxText), clip(low, maxText)
 			if format, ok := strings.CutPrefix(low, "format:"); ok && len(line) > 10 {
 				columns = columns.read(format, plus)
 				continue
@@ -212,48 +216,52 @@ func overridesToHTML(s string) string {
 			b.WriteString(block)
 			continue
 		}
-		var unknown, font, styles string
+		var unknown, font, styles strings.Builder
+		closed := 0
 		for _, tag := range strings.Split(block[2:len(block)-1], `\`) {
 			switch {
 			case tag == "i1" || tag == "u1" || tag == "b1":
-				styles += "<" + tag[:1] + ">"
+				styles.WriteString("<" + tag[:1] + ">")
 				open[tag[:1]]++
 			case tag == "i0" || tag == "u0" || tag == "b0" || tag == "i" || tag == "u" || tag == "b":
-				styles += "</" + tag[:1] + ">"
+				styles.WriteString("</" + tag[:1] + ">")
 				open[tag[:1]]--
 			case !simple:
-				unknown += `\` + tag
+				unknown.WriteString(`\` + tag)
 			case tag == "fn" || tag == "fs" || tag == "c" || tag == "1c":
 				if fonts > 0 {
-					styles = "</font>" + styles
+					closed++
 					fonts--
 				}
 			case strings.HasPrefix(tag, "fn"):
-				font += ` face="` + tag[2:] + `"`
+				font.WriteString(` face="` + tag[2:] + `"`)
 			case strings.HasPrefix(tag, "fs"):
 				if _, err := strconv.ParseFloat(tag[2:], 32); err != nil {
-					unknown += `\` + tag
+					unknown.WriteString(`\` + tag)
 					break
 				}
-				font += ` size="` + tag[2:] + `"`
+				font.WriteString(` size="` + tag[2:] + `"`)
 			case strings.HasPrefix(tag, "c&"), strings.HasPrefix(tag, "1c&"):
-				font += ` color="` + parseAssColor(strings.TrimLeft(tag, "1c"), white).hex() + `"`
+				font.WriteString(` color="` + parseAssColor(strings.TrimLeft(tag, "1c"), white).hex() + `"`)
 			case tag != "":
-				unknown += `\` + tag
+				unknown.WriteString(`\` + tag)
 			}
 		}
-		if font != "" {
+		if font.Len() > 0 {
 			if fonts > 0 {
 				b.WriteString("</font>")
 				fonts--
 			}
-			b.WriteString("<font" + font + ">")
+			b.WriteString("<font" + font.String() + ">")
 			fonts++
 		}
-		if unknown != "" {
-			b.WriteString("{" + unknown + "}")
+		if unknown.Len() > 0 {
+			b.WriteString("{" + unknown.String() + "}")
 		}
-		b.WriteString(styles)
+		for range closed {
+			b.WriteString("</font>")
+		}
+		b.WriteString(styles.String())
 	}
 	b.WriteString(s[last:])
 	for range fonts {
@@ -281,7 +289,11 @@ type scriptStyle struct {
 func scriptStyles(header string) []scriptStyle {
 	var out []scriptStyle
 	format := map[string]int{}
-	for _, line := range strings.Split(header, "\n") {
+	for line := range strings.SplitSeq(header, "\n") {
+		if len(out) >= maxStyles {
+			break
+		}
+		line = clip(line, 16*maxName)
 		if rest, ok := cutPrefixFold(strings.TrimSpace(line), "format:"); ok {
 			clear(format)
 			for i, f := range strings.Split(strings.ToLower(rest), ",") {
@@ -310,7 +322,7 @@ func scriptStyles(header string) []scriptStyle {
 		}
 		on := func(key string) bool { v := get(key, "0"); return v == "-1" || v == "1" }
 		st := scriptStyle{
-			name: strings.TrimSpace(values[0]), font: get("fontname", "Arial"), size: num("fontsize", 20),
+			name: clip(strings.TrimSpace(values[0]), maxName), font: get("fontname", "Arial"), size: num("fontsize", 20),
 			scaleX: num("scalex", 100), scaleY: num("scaley", 100), spacing: num("spacing", 0), angle: num("angle", 0),
 			outlineWidth: num("outline", 1), shadow: num("shadow", 1),
 			primary: parseAssColor(get("primarycolour", ""), white), secondary: parseAssColor(get("secondarycolour", ""), rgba{255, 255, 0, 255}),
@@ -360,35 +372,47 @@ func (s scriptStyle) ass() string {
 
 func number(f float64) string { return strconv.FormatFloat(math.Round(f*10)/10, 'f', -1, 64) }
 
-func styleNames(header string) []string {
-	var names []string
-	for _, s := range scriptStyles(header) {
-		names = append(names, s.name)
-	}
-	return names
+// styleNames sind die Namen der Stile einer Datei.
+type styleNames struct {
+	first string
+	known map[string]bool
 }
 
-func writeASS(s *Subtitle, title string) string {
+func namesOf(styles []scriptStyle) (n styleNames) {
+	for _, s := range styles {
+		n.add(s.name)
+	}
+	return n
+}
+
+func (n *styleNames) add(name string) {
+	if n.known == nil {
+		n.first, n.known = name, map[string]bool{}
+	}
+	n.known[name] = true
+}
+
+func writeASS(g *guard, s *Subtitle, title string) string {
 	var b strings.Builder
-	var names []string
+	var names styleNames
 	cues := s.Cues
 	useExtra := false
 	switch {
 	case strings.Contains(s.Header, assStyles):
 		b.WriteString(strings.TrimSpace(s.Header) + "\n" + assEventFormat + "\n")
-		names, useExtra = styleNames(s.Header), true
+		names, useExtra = namesOf(scriptStyles(s.Header)), true
 	case strings.Contains(s.Header, ttmlNamespace):
 		styles := ttmlStyles(s.Header)
 		if len(styles) == 0 {
 			b.WriteString(assHeader(title, assDefaultStyle))
-			names = []string{"Default"}
+			names.add("Default")
 			break
 		}
 		lines := []string{assDefaultStyle}
-		names = []string{"Default"}
+		names.add("Default")
 		for _, st := range styles {
 			lines = append(lines, st.ass())
-			names = append(names, st.name)
+			names.add(st.name)
 		}
 		b.WriteString(assHeader(title, strings.Join(lines, "\n")))
 		cues = slices.Clone(cues)
@@ -398,22 +422,25 @@ func writeASS(s *Subtitle, title string) string {
 		useExtra = true
 	case strings.HasPrefix(s.Header, "WEBVTT"):
 		b.WriteString(assHeader(title, assDefaultStyle))
-		names = []string{"Default"}
+		names.add("Default")
 		cues = slices.Clone(cues)
 		for i := range cues {
 			cues[i].Text = classesToOverrides(cues[i].Text)
 		}
 	default:
 		b.WriteString(assHeader(title, assDefaultStyle))
-		names = []string{"Default"}
+		names.add("Default")
 	}
 
 	for _, c := range cues {
+		if g.stop(b.Len()) {
+			break
+		}
 		style := "Default"
-		if c.Extra != "" && slices.Contains(names, c.Extra) && (useExtra || !slices.Contains(names, style)) {
+		if c.Extra != "" && names.known[c.Extra] && (useExtra || !names.known[style]) {
 			style = c.Extra
-		} else if c.Extra == "" && len(names) > 0 {
-			style = names[0]
+		} else if c.Extra == "" && names.known != nil {
+			style = names.first
 		}
 		kind := "Dialogue"
 		if c.Comment {
@@ -426,16 +453,16 @@ func writeASS(s *Subtitle, title string) string {
 	return strings.TrimSpace(b.String()) + "\n"
 }
 
-func writeSSA(s *Subtitle, title string) string {
+func writeSSA(g *guard, s *Subtitle, title string) string {
 	var b strings.Builder
-	var names []string
+	var names styleNames
 	switch {
 	case strings.Contains(s.Header, ssaStyles):
 		b.WriteString(strings.TrimSpace(s.Header) + "\n")
 		if !strings.Contains(s.Header, ssaEventFormat) {
 			b.WriteString(ssaEventFormat + "\n")
 		}
-		names = styleNames(s.Header)
+		names = namesOf(scriptStyles(s.Header))
 	case strings.Contains(s.Header, assStyles), strings.Contains(s.Header, ttmlNamespace):
 		styles := scriptStyles(s.Header)
 		if !strings.Contains(s.Header, assStyles) {
@@ -443,8 +470,9 @@ func writeSSA(s *Subtitle, title string) string {
 		}
 		lines := make([]string, 0, len(styles))
 		for _, st := range styles {
-			lines, names = append(lines, st.ssa()), append(names, st.name)
+			lines = append(lines, st.ssa())
 		}
+		names = namesOf(styles)
 		if len(lines) == 0 {
 			lines = []string{ssaDefaultStyle}
 		}
@@ -453,8 +481,11 @@ func writeSSA(s *Subtitle, title string) string {
 		b.WriteString(ssaHeader(title, ssaDefaultStyle))
 	}
 	for _, c := range s.Cues {
+		if g.stop(b.Len()) {
+			break
+		}
 		style := "*Default"
-		if c.Extra != "" && c.Extra != "Default" && slices.Contains(names, c.Extra) {
+		if c.Extra != "" && c.Extra != "Default" && names.known[c.Extra] {
 			style = c.Extra
 		}
 		actor := c.Actor
@@ -496,7 +527,7 @@ func assStamp(d time.Duration, round bool) string {
 }
 
 var (
-	fontOpen = regexp.MustCompile(`(?i)<font([^<>]*)>`)
+	fontTag  = regexp.MustCompile(`(?i)<font([^<>]*)>|</font>`)
 	fontAttr = regexp.MustCompile(`(?i)\b(face|size|color)=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
 	htmlTags = strings.NewReplacer("<i>", `{\i1}`, "</i>", `{\i0}`, "<u>", `{\u1}`, "</u>", `{\u0}`, "<b>", `{\b1}`, "</b>", `{\b0}`)
 )
@@ -510,23 +541,19 @@ func htmlToOverrides(s string) string {
 	type font struct{ reset string }
 	var stack []font
 	var b strings.Builder
-	for s != "" {
-		open, end := fontOpen.FindStringSubmatchIndex(s), strings.Index(strings.ToLower(s), "</font>")
-		if open == nil && end < 0 {
-			break
-		}
-		if open == nil || end >= 0 && end < open[0] {
-			b.WriteString(s[:end])
-			s = s[end+7:]
+	last := 0
+	for _, open := range fontTag.FindAllStringSubmatchIndex(s, -1) {
+		b.WriteString(s[last:open[0]])
+		last = open[1]
+		if open[2] < 0 { // schließt
 			if n := len(stack); n > 0 {
-				if s != "" {
+				if last < len(s) {
 					b.WriteString(stack[n-1].reset)
 				}
 				stack = stack[:n-1]
 			}
 			continue
 		}
-		b.WriteString(s[:open[0]])
 		tags, f := "", font{}
 		attrs := map[string]string{}
 		for _, m := range fontAttr.FindAllStringSubmatch(s[open[2]:open[3]], -1) {
@@ -550,9 +577,8 @@ func htmlToOverrides(s string) string {
 			f.reset = "{" + f.reset + "}"
 		}
 		stack = append(stack, f)
-		s = s[open[1]:]
 	}
-	b.WriteString(s)
+	b.WriteString(s[last:])
 	return b.String()
 }
 

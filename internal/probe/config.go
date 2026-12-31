@@ -61,6 +61,7 @@ type Service struct {
 	log    *slog.Logger
 	images *semaphore.Weighted
 	heavy  *semaphore.Weighted // Prüfungen und Extraktionen
+	texts  *semaphore.Weighted // Umwandlungen von Untertiteln
 	flight singleflight.Group
 
 	base  context.Context // endet mit Close
@@ -84,6 +85,7 @@ func New(cfg Config, caps *Capabilities) *Service {
 		cfg: cfg, log: cfg.Log, caps: caps, base: base, close: stop,
 		images: semaphore.NewWeighted(int64(n)),
 		heavy:  semaphore.NewWeighted(int64(max(4, runtime.NumCPU()))),
+		texts:  semaphore.NewWeighted(int64(min(8, max(2, runtime.NumCPU()/2)))),
 	}
 }
 

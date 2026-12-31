@@ -19,7 +19,7 @@ func isVttTime(s string) bool {
 	return strings.Contains(s, "-->") && (vttTimes.MatchString(s) || vttTimesMiddle.MatchString(s) || vttTimesShort.MatchString(s))
 }
 
-func parseVTT(lines []string) *Subtitle {
+func parseVTT(g *guard, lines []string) *Subtitle {
 	out := &Subtitle{}
 	var cur *Cue
 	var header, text strings.Builder
@@ -42,6 +42,9 @@ func parseVTT(lines []string) *Subtitle {
 	starts := func(line, word string) bool { return line == word || strings.HasPrefix(line, word+" ") }
 
 	for i, line := range lines {
+		if g.stop(0) {
+			return out
+		}
 		next := ""
 		if i+1 < len(lines) {
 			next = lines[i+1]
@@ -104,13 +107,18 @@ func parseVTT(lines []string) *Subtitle {
 			if t == "" {
 				hadEmpty = true
 			}
-			text.WriteString(t + "\n")
+			if left := maxText - text.Len(); left > 0 {
+				text.WriteString(clip(t, left) + "\n")
+			}
 			position = ""
 		}
 	}
 	finish()
 
 	for i := range out.Cues {
+		if g.stop(0) {
+			return out
+		}
 		c := &out.Cues[i]
 		c.Text = strings.NewReplacer("&gt;", ">", "&lt;", "<").Replace(c.Text)
 		c.Text = repeatedHeader(tidySpaces(strings.ReplaceAll(c.Text, "&amp;", "&")))
@@ -256,7 +264,7 @@ var vttPositions = map[byte]string{
 	'7': " position:20% line:20%", '8': " line:20%", '9': " position:80% line:20%",
 }
 
-func writeVTT(s *Subtitle) string {
+func writeVTT(g *guard, s *Subtitle) string {
 	native := strings.HasPrefix(s.Header, "WEBVTT")
 	var b strings.Builder
 	if native {
@@ -270,6 +278,9 @@ func writeVTT(s *Subtitle) string {
 		return fmt.Sprintf("%02d:%02d:%02d.%03d", h, m, sec, ms)
 	}
 	for _, c := range s.Cues {
+		if g.stop(b.Len()) {
+			break
+		}
 		position := ""
 		if an, ok := strings.CutPrefix(c.Text, `{\an`); ok && an != "" {
 			position = vttPositions[an[0]]

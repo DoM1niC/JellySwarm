@@ -4,6 +4,8 @@ package subtitle
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +23,14 @@ import (
 
 // MaxSize begrenzt die Größe einer eingelesenen Untertiteldatei.
 const MaxSize = 32 << 20
+
+const (
+	maxOutput = 2 * MaxSize
+	maxLines  = 2_000_000
+	maxText   = 64 << 10 // Text eines Eintrags; was darüber hinausgeht, fällt weg
+	maxStyles = 10_000
+	maxName   = 1 << 10 // Namen von Stilen, Schriften und Farben
+)
 
 var (
 	ErrFormat = errors.New("Untertitelformat wird nicht unterstützt")
@@ -77,29 +87,66 @@ func CanParse(extension string) bool {
 	return false
 }
 
+// guard beendet die Arbeit, wenn niemand mehr auf sie wartet oder das Ergebnis zu groß wird.
+type guard struct {
+	ctx context.Context
+	n   int
+	err error
+}
+
+// stop gehört in jede Schleife über Zeilen oder Einträge; size ist die Größe des bisherigen Ergebnisses.
+func (g *guard) stop(size int) bool {
+	if g.n++; g.err == nil && g.n%256 == 0 {
+		g.err = g.ctx.Err()
+	}
+	if g.err == nil && size > maxOutput {
+		g.err = ErrSize
+	}
+	return g.err != nil
+}
+
+// clip kürzt auf höchstens n Bytes, ohne ein Zeichen zu zerteilen.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 // Parse liest Untertitel. Dateien mit einzelnen fehlerhaften Einträgen werden so weit wie möglich übernommen.
 func Parse(data []byte, format string) (*Subtitle, error) {
+	return parse(&guard{ctx: context.Background()}, data, format)
+}
+
+func parse(g *guard, data []byte, format string) (*Subtitle, error) {
 	if len(data) > MaxSize {
 		return nil, ErrSize
 	}
-	lines := splitLines(decodeText(data))
+	text := decodeText(data)
+	if strings.Count(text, "\n")+strings.Count(text, "\r") > maxLines {
+		return nil, ErrSize
+	}
+	lines := splitLines(text)
 	var s *Subtitle
 	var err error
 	switch Extension(format) {
 	case "srt":
-		s = parseSRT(lines)
+		s = parseSRT(g, lines)
 	case "vtt":
-		s = parseVTT(lines)
+		s = parseVTT(g, lines)
 	case "ass":
-		s = parseASS(lines)
+		s = parseASS(g, lines)
 	case "ssa":
-		s = parseSSA(lines)
+		s = parseSSA(g, lines)
 	case "ttml", "dfxp":
-		s, err = parseTTML(lines)
+		s, err = parseTTML(g, lines)
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrFormat, format)
 	}
-	if err != nil {
+	if err = cmp.Or(err, g.err); err != nil {
 		return nil, err
 	}
 	if len(s.Cues) == 0 {
@@ -119,21 +166,31 @@ func CanWrite(format string) bool {
 
 // Write gibt die Untertitel im angegebenen Format aus.
 func (s *Subtitle) Write(format string) ([]byte, error) {
+	return s.write(&guard{ctx: context.Background()}, format)
+}
+
+func (s *Subtitle) write(g *guard, format string) ([]byte, error) {
+	var out string
 	switch Extension(format) {
 	case "srt":
-		return []byte(writeSRT(s)), nil
+		out = writeSRT(g, s)
 	case "vtt":
-		return []byte(writeVTT(s)), nil
+		out = writeVTT(g, s)
 	case "ass":
-		return []byte(writeASS(s, "untitled")), nil
+		out = writeASS(g, s, "untitled")
 	case "ssa":
-		return []byte(writeSSA(s, "untitled")), nil
+		out = writeSSA(g, s, "untitled")
 	case "ttml":
-		return []byte(writeTTML(s)), nil
+		out = writeTTML(g, s)
 	case "json":
 		return s.writeJSON()
+	default:
+		return nil, fmt.Errorf("%w: %s", ErrFormat, format)
 	}
-	return nil, fmt.Errorf("%w: %s", ErrFormat, format)
+	if g.err != nil {
+		return nil, g.err
+	}
+	return []byte(out), nil
 }
 
 // Window beschränkt eine Umwandlung auf einen Ausschnitt.
@@ -163,24 +220,28 @@ func SameFormat(from, to string) bool {
 }
 
 // Convert wandelt den Inhalt einer Untertiteldatei um. Gleiche Formate werden unverändert zurückgegeben.
-func Convert(data []byte, from, to string, w Window) ([]byte, error) {
+func Convert(ctx context.Context, data []byte, from, to string, w Window) ([]byte, error) {
 	if SameFormat(from, to) {
 		return data, nil
 	}
 	if !CanWrite(to) {
 		return nil, fmt.Errorf("%w: %s", ErrFormat, to)
 	}
-	s, err := Parse(data, from)
+	g := &guard{ctx: ctx}
+	s, err := parse(g, data, from)
 	if err != nil {
 		return nil, err
 	}
 	s.Filter(w)
-	return s.Write(to)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.write(g, to)
 }
 
 // AddTimestampMap ergänzt die X-TIMESTAMP-MAP für HLS (Versatz 10 s wie bei den ts-Segmenten).
 func AddTimestampMap(vtt []byte) []byte {
-	return bytes.ReplaceAll(vtt, []byte("WEBVTT"), []byte("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000"))
+	return bytes.Replace(vtt, []byte("WEBVTT"), []byte("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000"), 1000)
 }
 
 // TrackEvent ist ein Eintrag in der Form der API (SubtitleTrackEvent).
@@ -288,17 +349,24 @@ func removeOverrides(s string) string {
 	if kara := strings.Index(s, "{Kara Effector"); k == -1 || kara >= 0 && kara < k {
 		k = kara
 	}
-	for k >= 0 {
-		l := strings.IndexByte(s[k:], '}')
-		if l < 0 {
-			break
+	if k >= 0 {
+		var b strings.Builder
+		b.WriteString(s[:k])
+		for s = s[k:]; ; {
+			l := strings.IndexByte(s, '}')
+			if l < 0 {
+				break
+			}
+			s = s[l+1:]
+			n := strings.IndexByte(s, '{')
+			if n < 0 {
+				break
+			}
+			b.WriteString(s[:n])
+			s = s[n:]
 		}
-		s = s[:k] + s[k+l+1:]
-		n := strings.IndexByte(s[k:], '{')
-		if n < 0 {
-			break
-		}
-		k += n
+		b.WriteString(s)
+		s = b.String()
 	}
 	if strings.Contains(s, "\\") {
 		s = strings.NewReplacer("\\n", "\n", "\\N", "\n", "\\h", " ").Replace(s)
