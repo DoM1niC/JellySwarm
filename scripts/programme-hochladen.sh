@@ -5,8 +5,10 @@
 set -euo pipefail
 cd "$1"
 API="$SERVER/api/v1/repos/$REPO/releases"
-# Das Token steht nur in der Kopfzeile, nie in einer Ausgabe: kein `set -x` in diesem Skript.
-api() { local art=$1 pfad=$2; shift 2; curl -sSf --retry 2 -X "$art" -H "Authorization: token ${TOKEN:-$AUTO_TOKEN}" "$@" "$API$pfad"; }
+# Das Token steht nie in einer Ausgabe (kein `set -x` in diesem Skript) und nie in der Befehlszeile von curl, die auf dem Rechner jeder lesen kann:
+# printf gehört zur Shell, curl bekommt die Kopfzeile als Datei.
+kopf() { printf 'header = "Authorization: token %s"\n' "${TOKEN:-$AUTO_TOKEN}"; }
+api() { local art=$1 pfad=$2; shift 2; curl -sSf --retry 2 -X "$art" -K <(kopf) "$@" "$API$pfad"; }
 json() { api "$1" "$2" -H 'Content-Type: application/json' -d @-; }
 
 sha256sum -- * > SHA256SUMS

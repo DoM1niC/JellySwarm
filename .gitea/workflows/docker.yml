@@ -41,7 +41,7 @@ jobs:
       SHA: ${{ github.sha }}
       REF: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Stand und Namen bestimmen
         id: ziel
@@ -83,7 +83,7 @@ jobs:
           for name in REGISTRY_TOKEN GITEA_TOKEN AUTO_TOKEN; do
             tok="$(printf '%s' "${!name:-}" | tr -d '[:space:]')" # mitkopierte Zeilenumbrüche
             [ -n "$tok" ] || { echo "$name: nicht gesetzt"; continue; }
-            last="$(curl -s --max-time 15 -u "$ACTOR:$tok" "https://$REGISTRY/v2/token?service=container_registry&scope=repository:$PAKET:pull,push" |
+            last="$(curl -s --max-time 15 -K <(printf 'user = "%s:%s"\n' "$ACTOR" "$tok") "https://$REGISTRY/v2/token?service=container_registry&scope=repository:$PAKET:pull,push" |
               sed -n 's/.*"token":"[^."]*\.\([^."]*\)\..*/\1/p' | tr '_-' '/+')"
             while [ $((${#last} % 4)) -ne 0 ]; do last="$last="; done
             recht="$(printf '%s' "$last" | base64 -d 2>/dev/null)"
