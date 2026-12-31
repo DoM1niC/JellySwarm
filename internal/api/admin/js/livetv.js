@@ -1,5 +1,5 @@
 // Live-TV: Tuner, Programmquellen und welche Sendung zu welchem Sender gehört. Aufnahmen stehen unter Einstellungen › Live-TV.
-import { api, ask, badge, button, card, choose, debounce, dialog, empty, fmt, h, icon, listing, poll, table, toast } from './core.js';
+import { api, ask, avatar, badge, button, card, choose, debounce, dialog, empty, fmt, h, icon, label, listing, poll, session, table, toast } from './core.js';
 import { folder } from './form.js';
 
 const field = (label, input, help) => h('label', { class: 'stack' }, h('span', {}, label), input, help && h('small', {}, help));
@@ -114,14 +114,22 @@ async function mapping(ctx, id) {
   return l.el;
 }
 
+// Wem das Recht „Live-TV ansehen“ fehlt. Jellyfin gibt es dem Konto aus der Einrichtung nicht: Ausgerechnet wer die Sender anlegt, sieht sie sonst nirgends.
+const watches = (u) => u.Policy.EnableLiveTvAccess;
+async function allow(users) {
+  for (const u of users) { const { Policy } = await api.get('Users/' + u.Id); await api.post(`Users/${u.Id}/Policy`, { ...Policy, EnableLiveTvAccess: true }); }
+  toast(users.length === 1 ? `${users[0].Id === session.user.Id ? 'Du siehst' : label(users[0]) + ' sieht'} Live-TV jetzt in allen Apps.` : `${fmt.count(users.length, 'Benutzer', 'Benutzer')} sehen Live-TV jetzt in allen Apps.`);
+}
+
 export default async function (ctx) {
   if (ctx.rest[0] === 'zuordnung') return mapping(ctx, ctx.rest[1]);
-  let o, guide, task, channels;
+  let o, guide, task, channels, users;
+  const mine = h('div', { class: 'note warn', hidden: true });
   const state = h('div', { class: 'badges' });
   const refresh = button('Programm aktualisieren', async () => { await api.post('ScheduledTasks/Running/' + task.Id); toast('Das Programm wird aktualisiert.'); await load(); }, { sym: 'refresh' });
   const load = async () => {
     let tasks;
-    [o, guide, tasks, channels] = await Promise.all([api.get('System/Configuration/livetv', null, ctx.signal), api.get('LiveTv/GuideInfo', null, ctx.signal), api.get('ScheduledTasks', null, ctx.signal), api.get('LiveTv/Channels', { limit: 1, addCurrentProgram: false, enableImages: false, enableUserData: false }, ctx.signal)]);
+    [o, guide, tasks, channels, users] = await Promise.all([api.get('System/Configuration/livetv', null, ctx.signal), api.get('LiveTv/GuideInfo', null, ctx.signal), api.get('ScheduledTasks', null, ctx.signal), api.get('LiveTv/Channels', { limit: 1, addCurrentProgram: false, enableImages: false, enableUserData: false }, ctx.signal), api.get('Users', null, ctx.signal)]);
     task = tasks.find((t) => t.Key === 'RefreshGuide');
     const last = task?.LastExecutionResult, bad = last?.Status === 'Failed';
     refresh.hidden = !o.TunerHosts.length;
@@ -130,6 +138,11 @@ export default async function (ctx) {
       task?.State === 'Running' ? badge('wird aktualisiert' + (task.CurrentProgressPercentage ? ' · ' + fmt.pct(Math.round(task.CurrentProgressPercentage)) : ''), 'warn', 'refresh') : last && badge((bad ? 'zuletzt fehlgeschlagen ' : 'aktualisiert ') + fmt.ago(last.EndTimeUtc), bad ? 'bad' : 'good', bad ? 'warn' : 'check'));
     if (bad && last.ErrorMessage) state.append(h('p', { class: 'bad-text' }, last.ErrorMessage));
     tuners.show(o.TunerHosts);
+    const out = users.filter((u) => !watches(u) && !u.Policy.IsDisabled), self = out.find((u) => u.Id === session.user.Id);
+    mine.hidden = !self || !o.TunerHosts.length;
+    if (self) mine.replaceChildren(icon('warn'), h('div', {}, 'Dein eigenes Konto darf Live-TV nicht ansehen, deshalb fehlt es dir in Webclient und Apps.'), button('Freischalten', async () => { await allow([self]); await load(); }, { kind: 'primary', small: true }));
+    viewers.show(out);
+    all.hidden = out.length < 2;
     sources.show(o.ListingProviders);
   };
   const changed = async (r) => { if (r) await load(); };
@@ -147,9 +160,16 @@ export default async function (ctx) {
       h('span', { class: 'row-actions' }, p.Type === 'xmltv' && [h('a', { class: 'button small', href: 'livetv/zuordnung/' + encodeURIComponent(p.Id) }, 'Zuordnung'), button('Bearbeiten', async () => changed(await source(p, o.TunerHosts)), { sym: 'edit', small: true })],
       button('', () => remove('Programmquelle entfernen?', 'Beim nächsten Aktualisieren verschwindet auch ihr Programm.', 'LiveTv/ListingProviders', p.Id), { sym: 'trash', title: 'Entfernen', kind: 'danger', small: true }))))),
   });
+  const viewers = listing(ctx, {
+    key: 'ohne.', rows: [], search: 'Benutzer suchen', text: (u) => label(u) + ' ' + u.Name, cards: true, frame: (...x) => h('div', {}, ...x),
+    none: empty('Alle sehen Live-TV', 'Einzelnen entziehst du es unter Benutzer › Rechte.'),
+    draw: (l) => h('ul', { class: 'rows' }, l.map((u) => h('li', {}, avatar(u), h('div', {}, label(u), h('small', {}, u.Policy.IsAdministrator ? 'Administrator' : 'Benutzer')), h('span', { class: 'row-actions' }, button('Freischalten', async () => { await allow([u]); await load(); }, { small: true }))))),
+  });
+  const all = button('Alle freischalten', async () => { const l = users.filter((u) => !watches(u) && !u.Policy.IsDisabled); if (await ask('Alle freischalten?', `${fmt.count(l.length, 'Benutzer sieht', 'Benutzer sehen')} dann Live-TV.`, { ok: 'Freischalten' })) { await allow(l); await load(); } });
   ctx.title('Live-TV', { actions: [h('a', { class: 'button', href: 'settings/livetv' }, icon('gear'), 'Aufnahmen'), refresh] });
   await poll(ctx.signal, 5000, async () => { if (!document.querySelector('dialog[open]')) await load(); });
-  return h('div', { class: 'spaced' }, state,
+  return h('div', { class: 'spaced' }, state, mine,
     card('Tuner', { sub: 'Woher die Sender kommen.', actions: [button('Geräte suchen', async () => changed(await discover()), { sym: 'search' }), button('M3U-Liste', async () => changed(await tuner(null)), { sym: 'plus', kind: 'primary' })] }, tuners.el),
-    card('Programm', { sub: 'Was wann läuft.', actions: button('XMLTV', async () => changed(await source(null, o.TunerHosts)), { sym: 'plus', kind: 'primary' }) }, sources.el));
+    card('Programm', { sub: 'Was wann läuft.', actions: button('XMLTV', async () => changed(await source(null, o.TunerHosts)), { sym: 'plus', kind: 'primary' }) }, sources.el),
+    card('Wem Live-TV fehlt', { sub: 'Benutzer ohne das Recht, Live-TV anzusehen.', actions: all }, viewers.el));
 }
