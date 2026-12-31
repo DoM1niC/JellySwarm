@@ -53,8 +53,12 @@ func (s *Service) allExist(ctx context.Context, ids []dto.ID) error {
 	if err != nil {
 		return err
 	}
+	there := make(map[dto.ID]bool, len(l))
+	for _, i := range l {
+		there[i.ID] = true
+	}
 	for _, id := range ids {
-		if !slices.ContainsFunc(l, func(i *store.Item) bool { return i.ID == id }) {
+		if !there[id] {
 			return fmt.Errorf("%w: Eintrag %s gibt es nicht", config.ErrInvalid, id)
 		}
 	}
@@ -95,10 +99,13 @@ func (s *Service) CreatePlaylist(ctx context.Context, o PlaylistOptions) (*store
 	if strings.TrimSpace(o.Name) == "" {
 		return nil, fmt.Errorf("%w: Name der Wiedergabeliste", config.ErrInvalid)
 	}
+	if len(o.Items) > maxPlaylistTitles {
+		return nil, errPlaylistFull
+	}
 	if err := s.allExist(ctx, o.Items); err != nil {
 		return nil, err
 	}
-	items, err := s.playlistItems(ctx, o.Items, o.Owner)
+	items, err := s.playlistItems(ctx, dto.EmptyID, o.Items, o.Owner)
 	if err != nil {
 		return nil, err
 	}
@@ -137,60 +144,89 @@ func (s *Service) CreatePlaylist(ctx context.Context, o PlaylistOptions) (*store
 	return i, nil
 }
 
-// playlistItems löst Alben, Serien, Künstler, Ordner usw. in einzelne Titel auf und lässt weg, was der Benutzer nicht sehen darf.
-func (s *Service) playlistItems(ctx context.Context, ids []dto.ID, u *store.User) ([]*store.Item, error) {
-	return s.expand(ctx, ids, u, 0)
+// maxPlaylistTitles begrenzt die Titel einer Wiedergabeliste. Längere, die schon da sind oder aus einer Datei stammen, bleiben; sie wachsen nur nicht mehr.
+const maxPlaylistTitles = 20_000
+
+var errPlaylistFull = fmt.Errorf("%w: Eine Wiedergabeliste fasst höchstens %d Titel", config.ErrInvalid, maxPlaylistTitles)
+
+// playlistItems löst Alben, Serien, Künstler, Ordner usw. in einzelne Titel auf und lässt weg, was der Benutzer nicht sehen darf. list ist die
+// Wiedergabeliste, in die sie sollen; sie selbst darf nicht dabei sein.
+func (s *Service) playlistItems(ctx context.Context, list dto.ID, ids []dto.ID, u *store.User) ([]*store.Item, error) {
+	if !list.IsEmpty() && slices.Contains(ids, list) {
+		return nil, fmt.Errorf("%w: Eine Wiedergabeliste lässt sich nicht in sich selbst aufnehmen", config.ErrInvalid)
+	}
+	x := expansion{s: s, u: u, done: map[dto.ID][]*store.Item{}}
+	return x.expand(ctx, ids, 0)
 }
 
-func (s *Service) expand(ctx context.Context, ids []dto.ID, u *store.User, depth int) ([]*store.Item, error) {
-	if depth > 8 { // Sammlungen können einander enthalten
+// expansion löst Einträge auf, jeden nur einmal, auch wenn er mehrmals verlangt ist oder Sammlungen einander enthalten.
+type expansion struct {
+	s    *Service
+	u    *store.User
+	done map[dto.ID][]*store.Item
+}
+
+func (x *expansion) expand(ctx context.Context, ids []dto.ID, depth int) ([]*store.Item, error) {
+	if depth > 8 {
 		return nil, nil
 	}
-	l, err := s.Store.Items(ctx, ids, store.LoadAll)
+	if len(ids) > maxPlaylistTitles {
+		return nil, errPlaylistFull
+	}
+	l, err := x.s.Store.Items(ctx, ids, store.LoadAll)
 	if err != nil {
 		return nil, err
 	}
 	var r []*store.Item
 	for _, i := range l {
-		if u != nil {
-			if ok, err := s.Store.Visible(ctx, u, i); err != nil {
-				return nil, err
-			} else if !ok {
-				continue
-			}
-		}
-		byAlbum := []store.Order{{By: dto.ItemSortByAlbumArtist}, {By: dto.ItemSortByAlbum}, {By: dto.ItemSortBySortName}}
-		q := store.NewQuery(u)
-		switch {
-		case i.Kind == dto.BaseItemKindMusicGenre:
-			q.IncludeTypes, q.GenreIDs, q.OrderBy = []store.Kind{dto.BaseItemKindAudio}, []dto.ID{i.ID}, byAlbum
-		case i.Kind == dto.BaseItemKindMusicArtist:
-			q.IncludeTypes, q.ArtistIDs, q.OrderBy = []store.Kind{dto.BaseItemKindAudio}, []dto.ID{i.ID}, byAlbum
-		case i.Is(dto.BaseItemKindBoxSet, dto.BaseItemKindPlaylist):
-			c, err := s.expand(ctx, linkedIDs(i), u, depth+1)
-			if err != nil {
+		c, ok := x.done[i.ID]
+		if !ok {
+			x.done[i.ID] = nil // gilt, solange er selbst noch aufgelöst wird
+			if c, err = x.titles(ctx, i, depth); err != nil {
 				return nil, err
 			}
-			r = append(r, c...)
-			continue
-		case i.IsFolder || i.Is(dto.BaseItemKindSeries, dto.BaseItemKindSeason, dto.BaseItemKindMusicAlbum):
-			q.IsFolder, q.MediaTypes, q.OrderBy = dto.P(false), []dto.MediaType{dto.MediaTypeAudio, dto.MediaTypeVideo}, []store.Order{{By: dto.ItemSortBySortName}}
-			if !inside(q, i) {
-				continue
-			}
-		case i.IsVideo() || i.IsAudio():
-			r = append(r, i)
-			continue
-		default:
-			continue
+			x.done[i.ID] = c
 		}
-		c, _, err := s.Store.Find(ctx, q, store.Load{})
-		if err != nil {
-			return nil, err
+		if len(r)+len(c) > maxPlaylistTitles {
+			return nil, errPlaylistFull
 		}
-		r = append(r, slices.DeleteFunc(c, func(i *store.Item) bool { return !i.IsVideo() && !i.IsAudio() })...)
+		r = append(r, c...)
 	}
 	return r, nil
+}
+
+// titles sind die Titel, für die ein Eintrag steht.
+func (x *expansion) titles(ctx context.Context, i *store.Item, depth int) ([]*store.Item, error) {
+	if x.u != nil {
+		if ok, err := x.s.Store.Visible(ctx, x.u, i); err != nil || !ok {
+			return nil, err
+		}
+	}
+	byAlbum := []store.Order{{By: dto.ItemSortByAlbumArtist}, {By: dto.ItemSortByAlbum}, {By: dto.ItemSortBySortName}}
+	q := store.NewQuery(x.u)
+	switch {
+	case i.Kind == dto.BaseItemKindMusicGenre:
+		q.IncludeTypes, q.GenreIDs, q.OrderBy = []store.Kind{dto.BaseItemKindAudio}, []dto.ID{i.ID}, byAlbum
+	case i.Kind == dto.BaseItemKindMusicArtist:
+		q.IncludeTypes, q.ArtistIDs, q.OrderBy = []store.Kind{dto.BaseItemKindAudio}, []dto.ID{i.ID}, byAlbum
+	case i.Is(dto.BaseItemKindBoxSet, dto.BaseItemKindPlaylist):
+		return x.expand(ctx, linkedIDs(i), depth+1)
+	case i.IsFolder || i.Is(dto.BaseItemKindSeries, dto.BaseItemKindSeason, dto.BaseItemKindMusicAlbum):
+		q.IsFolder, q.MediaTypes, q.OrderBy = dto.P(false), []dto.MediaType{dto.MediaTypeAudio, dto.MediaTypeVideo}, []store.Order{{By: dto.ItemSortBySortName}}
+		if !inside(q, i) {
+			return nil, nil
+		}
+	case i.IsVideo() || i.IsAudio():
+		return []*store.Item{i}, nil
+	default:
+		return nil, nil
+	}
+	q.Limit, q.HasLimit = maxPlaylistTitles+1, true
+	c, _, err := x.s.Store.Find(ctx, q, store.Load{})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(c, func(i *store.Item) bool { return !i.IsVideo() && !i.IsAudio() }), nil
 }
 
 // addLinks fügt Titel an einer Stelle ein; at nil hängt sie an. Ein Titel darf mehrmals vorkommen.
@@ -208,11 +244,14 @@ func addLinks(l []store.Link, items []*store.Item, at *int) []store.Link {
 
 // AddToPlaylist nimmt Einträge in eine Wiedergabeliste auf, auf Wunsch an einer bestimmten Stelle.
 func (s *Service) AddToPlaylist(ctx context.Context, id dto.ID, items []dto.ID, at *int, u *store.User) error {
-	l, err := s.playlistItems(ctx, items, u)
+	l, err := s.playlistItems(ctx, id, items, u)
 	if err != nil || len(l) == 0 {
 		return err
 	}
 	return s.EditPlaylist(ctx, id, func(i *store.Item) error {
+		if len(i.Links)+len(l) > maxPlaylistTitles {
+			return errPlaylistFull
+		}
 		i.Links = addLinks(i.Links, l, at)
 		i.DateLastMediaAdded = dto.Now()
 		return nil
@@ -255,7 +294,7 @@ type PlaylistChange struct {
 
 // UpdatePlaylist ändert eine Wiedergabeliste im Namen von u.
 func (s *Service) UpdatePlaylist(ctx context.Context, id dto.ID, u *store.User, c PlaylistChange) error {
-	items, err := s.playlistItems(ctx, c.Items, u)
+	items, err := s.playlistItems(ctx, id, c.Items, u)
 	if err != nil {
 		return err
 	}

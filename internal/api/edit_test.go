@@ -670,6 +670,9 @@ func TestPlaylistAPI(t *testing.T) {
 	e.do(200, "GET", path, guest, nil, &d)
 	equal(t, "öffentlich", []any{d.OpenAccess, d.ItemIds, e.item(made.Id).Name}, []any{true, []string{song}, "Umbenannt"})
 	e.do(404, "GET", "/Playlists/"+heat, boss, nil)
+	if text := e.do(400, "POST", path+"/Items?ids="+made.Id, boss, nil); !strings.Contains(text, "nicht in sich selbst") {
+		t.Error(text)
+	}
 	// Mit Angaben in der Adresse, wie es alte Clients tun; ohne Angabe ist die Liste privat.
 	e.do(200, "POST", "/Playlists"+q("name", "Alt", "ids", song), guest, nil, &made)
 	i := e.item(made.Id)

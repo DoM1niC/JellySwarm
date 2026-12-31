@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
+	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/library"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
@@ -79,6 +81,14 @@ func permissions(l []store.PlaylistShare) []dto.PlaylistUserPermissions {
 	return r
 }
 
+// playlistError sagt dem Benutzer, was an seinen Angaben nicht geht.
+func playlistError(err error) error {
+	if errors.Is(err, config.ErrInvalid) {
+		return Bad(strings.TrimPrefix(err.Error(), config.ErrInvalid.Error()+": "))
+	}
+	return err
+}
+
 func (s *Server) createPlaylist(c *Ctx) error {
 	var b *dto.CreatePlaylistDto
 	if err := c.BodyOptional(&b); err != nil {
@@ -126,7 +136,7 @@ func (s *Server) createPlaylist(c *Ctx) error {
 	o.Name, o.Owner, o.Items = name, user, ids
 	i, err := s.Library.CreatePlaylist(ctx, o)
 	if err != nil {
-		return err
+		return playlistError(err)
 	}
 	return c.JSON(dto.PlaylistCreationResult{Id: i.ID.String()})
 }
@@ -142,7 +152,7 @@ func (s *Server) updatePlaylist(c *Ctx) error {
 	}
 	ctx := context.WithoutCancel(c.R.Context())
 	if err := s.Library.UpdatePlaylist(ctx, i.ID, c.User(), library.PlaylistChange{Name: b.Name, Items: b.Ids, Shares: shares(b.Users), SetShares: b.Users != nil, Public: b.IsPublic}); err != nil {
-		return err
+		return playlistError(err)
 	}
 	return c.NoContent()
 }
@@ -246,7 +256,7 @@ func (s *Server) addToPlaylist(c *Ctx) error {
 		return err
 	}
 	if err := s.Library.AddToPlaylist(context.WithoutCancel(c.R.Context()), i.ID, c.IDs("ids"), c.Int("position"), u); err != nil {
-		return err
+		return playlistError(err)
 	}
 	return c.NoContent()
 }

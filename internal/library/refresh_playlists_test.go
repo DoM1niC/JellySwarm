@@ -157,6 +157,41 @@ func TestPlaylists(t *testing.T) {
 	same(t, "nach dem Scan", order(), "2")
 }
 
+func TestPlaylistLimit(t *testing.T) {
+	t.Parallel()
+	b := songs(t, "K/L/1.mp3", "K/L/2.mp3")
+	one, album := b.must("Musik/K/L/1.mp3").ID, b.must("Musik/K/L").ID
+	u := &store.User{ID: dto.NewID(), Name: "eins"}
+	u.Policy.EnableAllFolders = true
+	p, err := b.CreatePlaylist(t.Context(), PlaylistOptions{Name: "Lang", Owner: u, Items: slices.Repeat([]dto.ID{album}, 3)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := func() int {
+		i, err := b.Store.Item(t.Context(), p.ID)
+		if err != nil || i == nil {
+			t.Fatal(i, err)
+		}
+		return len(i.Links)
+	}
+	same(t, "Album dreimal", size(), 6)
+	refused := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, config.ErrInvalid) {
+			t.Errorf("%s: %v", what, err)
+		}
+		same(t, what, size(), 6)
+	}
+	refused("in sich selbst", b.AddToPlaylist(t.Context(), p.ID, []dto.ID{one, p.ID}, nil, u))
+	refused("durch sich selbst ersetzt", b.UpdatePlaylist(t.Context(), p.ID, u, PlaylistChange{Items: []dto.ID{p.ID}}))
+	refused("zu viele Angaben", b.AddToPlaylist(t.Context(), p.ID, slices.Repeat([]dto.ID{one}, maxPlaylistTitles+1), nil, u))
+	refused("zu viele Titel", b.AddToPlaylist(t.Context(), p.ID, slices.Repeat([]dto.ID{album}, maxPlaylistTitles/2+1), nil, u))
+	refused("zu viele zusammen", b.AddToPlaylist(t.Context(), p.ID, slices.Repeat([]dto.ID{one}, maxPlaylistTitles-5), nil, u))
+	if _, err := b.CreatePlaylist(t.Context(), PlaylistOptions{Name: "Neu", Owner: u, Items: slices.Repeat([]dto.ID{one}, maxPlaylistTitles+1)}); !errors.Is(err, config.ErrInvalid) {
+		t.Errorf("neue Liste: %v", err)
+	}
+}
+
 func TestCollections(t *testing.T) {
 	t.Parallel()
 	b := newBed(t, nil).sources().file("Filme/A (2001)/A (2001).mkv", "Filme/B (2002)/B (2002).mkv")
