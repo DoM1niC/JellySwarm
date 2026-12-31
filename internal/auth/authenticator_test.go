@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,6 +80,38 @@ func TestLockout(t *testing.T) {
 	_ = must(svc.Authenticate(t.Context(), "frei", "richtig", lan))
 }
 
+func TestAttemptsPerAddress(t *testing.T) {
+	t.Parallel()
+	svc, _ := newService(t, User{Name: "Max", Password: quickHash("x"), EnableRemoteAccess: true})
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	try := func(pw, ip string) error { _, err := svc.Authenticate(t.Context(), "max", pw, ip); return err }
+	for i := range throttleTries {
+		check(t, try("x", "2001:db8:1:2::1")) // zählt nicht
+		wantErr(t, try("falsch", fmt.Sprintf("2001:db8:1:2::%x", i+1)), ErrInvalidCredentials)
+		wantErr(t, try("falsch", lan), ErrInvalidCredentials)
+	}
+	var late TooManyAttempts
+	if err := try("x", "2001:db8:1:2::ffff"); !errors.As(err, &late) || late.Wait != throttleWindow {
+		t.Error(err, late.Wait)
+	}
+	_, err := svc.RedeemPin(t.Context(), "11-11-11-11", "2001:db8:1:2::1")
+	wantErr(t, err, ErrTooManyAttempts)
+	check(t, try("x", "2001:db8:1:3::1"))
+	check(t, try("x", lan)) // aus privaten Netzen kommt womöglich ein nicht eingetragener Proxy
+	now = now.Add(throttleWindow)
+	check(t, try("x", "2001:db8:1:2::1"))
+
+	for i := range throttleFrom + 5 {
+		done, err := svc.tries.take(fmt.Sprint(i), now)
+		check(t, err)
+		done(true)
+	}
+	if n := len(svc.tries.m); n > throttleFrom {
+		t.Errorf("%d Anschlüsse gemerkt", n)
+	}
+}
+
 func TestAccessRules(t *testing.T) {
 	t.Parallel()
 	svc, users := newService(t, User{Name: "Max", Password: quickHash("x")})
@@ -150,32 +183,32 @@ func TestPasswordReset(t *testing.T) {
 		t.Errorf("%v %+v", st.Mode(), f)
 	}
 	check(t, os.WriteFile(filepath.Join(svc.DataDir, "passwordresetkaputt.json"), []byte("{"), 0o600))
-	_, err := svc.RedeemPin(ctx, "00-00-00-00-00")
+	_, err := svc.RedeemPin(ctx, "00-00-00-00-00", lan)
 	wantErr(t, err, ErrNotFound)
-	_, err = svc.RedeemPin(ctx, "")
+	_, err = svc.RedeemPin(ctx, "", lan)
 	wantErr(t, err, ErrBadRequest)
 	pin := strings.ReplaceAll(f.Pin, "-", "")
-	if out := must(svc.RedeemPin(ctx, pin)); !out.Success || len(out.UsersReset) != 1 || out.UsersReset[0] != "Max" {
+	if out := must(svc.RedeemPin(ctx, pin, lan)); !out.Success || len(out.UsersReset) != 1 || out.UsersReset[0] != "Max" {
 		t.Errorf("%+v", out)
 	}
 	_ = must(svc.Authenticate(ctx, "max", pin, lan))
-	_, err = svc.RedeemPin(ctx, pin)
+	_, err = svc.RedeemPin(ctx, pin, lan)
 	wantErr(t, err, ErrNotFound)
 
 	res = must(svc.ForgotPassword(ctx, "max", true))
 	check(t, json.Unmarshal(must(os.ReadFile(res.PinFile)), &f))
 	now = now.Add(31 * time.Minute)
-	_, err = svc.RedeemPin(ctx, f.Pin)
+	_, err = svc.RedeemPin(ctx, f.Pin, lan)
 	wantErr(t, err, ErrNotFound)
 	if _, err := os.Stat(res.PinFile); err == nil {
 		t.Error("abgelaufene PIN-Datei bleibt liegen")
 	}
 	for range pinTries {
-		_, err = svc.RedeemPin(ctx, "11-11-11-11")
+		_, err = svc.RedeemPin(ctx, "11-11-11-11", lan)
 	}
 	wantErr(t, err, ErrTooManyAttempts)
 	now = now.Add(pinWindow + time.Second)
-	_, err = svc.RedeemPin(ctx, "11-11-11-11")
+	_, err = svc.RedeemPin(ctx, "11-11-11-11", lan)
 	wantErr(t, err, ErrNotFound)
 
 	if res := must(svc.ForgotPassword(ctx, "ldap", true)); res.Action != dto.ForgotPasswordActionContactAdmin {

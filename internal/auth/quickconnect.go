@@ -19,6 +19,9 @@ const (
 	quickLifetime = 10 * time.Minute
 	// quickMax begrenzt offene Anfragen; bei 900 000 Codes bleibt ein Tippfehler damit fast sicher folgenlos.
 	quickMax = 500
+	// quickPerOwner: Darüber fällt die älteste eigene weg, damit ein Anschluss nicht alle Plätze belegt.
+	quickPerOwner = 20
+	quickField    = 1024 // so viel behält der Server von jeder Angabe zum Gerät
 )
 
 // ClientInfo beschreibt das Gerät aus dem Authorization-Header.
@@ -38,7 +41,8 @@ type QuickConnect struct {
 
 type quickRequest struct {
 	dto.QuickConnectResult
-	pending bool // Freigabe läuft
+	pending bool   // Freigabe läuft
+	owner   string // Anschluss, leer im lokalen Netz
 }
 
 type quickSession struct {
@@ -77,8 +81,32 @@ func (q *QuickConnect) begin() error {
 	return nil
 }
 
+// shorten kürzt eine Angabe des Clients.
+func shorten(s string) string {
+	if len(s) > quickField {
+		return strings.ToValidUTF8(s[:quickField], "")
+	}
+	return s
+}
+
+// makeRoom verwirft die älteste offene Anfrage eines Anschlusses, der schon genug hat; mu ist gehalten.
+func (q *QuickConnect) makeRoom(owner string) {
+	n, oldest := 0, ""
+	for code, r := range q.requests {
+		if r.owner != owner || r.pending || r.Authenticated {
+			continue
+		}
+		if n++; oldest == "" || r.DateAdded.Before(q.requests[oldest].DateAdded.Time) {
+			oldest = code
+		}
+	}
+	if owner != "" && n >= quickPerOwner {
+		delete(q.requests, oldest)
+	}
+}
+
 // TryConnect beginnt eine Anfrage und liefert Code und Geheimnis.
-func (q *QuickConnect) TryConnect(c ClientInfo) (dto.QuickConnectResult, error) {
+func (q *QuickConnect) TryConnect(c ClientInfo, remoteIP string) (dto.QuickConnectResult, error) {
 	var zero dto.QuickConnectResult
 	if c.DeviceID == "" || c.Device == "" || c.App == "" || c.Version == "" {
 		return zero, fmt.Errorf("%w: Angaben zum Gerät fehlen", ErrBadRequest)
@@ -87,6 +115,8 @@ func (q *QuickConnect) TryConnect(c ClientInfo) (dto.QuickConnectResult, error) 
 		return zero, err
 	}
 	defer q.mu.Unlock()
+	owner := publicOwner(remoteIP)
+	q.makeRoom(owner)
 	if len(q.requests) >= quickMax {
 		return zero, ErrServerBusy
 	}
@@ -100,9 +130,9 @@ func (q *QuickConnect) TryConnect(c ClientInfo) (dto.QuickConnectResult, error) 
 	}
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
-	r := &quickRequest{QuickConnectResult: dto.QuickConnectResult{
+	r := &quickRequest{owner: owner, QuickConnectResult: dto.QuickConnectResult{
 		Secret: strings.ToUpper(hex.EncodeToString(b)), Code: code, DateAdded: dto.At(q.now()),
-		DeviceId: c.DeviceID, DeviceName: c.Device, AppName: c.App, AppVersion: c.Version,
+		DeviceId: shorten(c.DeviceID), DeviceName: shorten(c.Device), AppName: shorten(c.App), AppVersion: shorten(c.Version),
 	}}
 	q.requests[code] = r
 	return r.QuickConnectResult, nil

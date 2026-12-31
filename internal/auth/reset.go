@@ -83,7 +83,12 @@ func (s *Service) forgotLDAP(u *User) dto.ForgotPasswordResult {
 }
 
 // RedeemPin löst eine PIN ein: Sie wird das neue Passwort. Falsche PINs sind begrenzt.
-func (s *Service) RedeemPin(ctx context.Context, pin string) (dto.PinRedeemResult, error) {
+func (s *Service) RedeemPin(ctx context.Context, pin, remoteIP string) (r dto.PinRedeemResult, err error) {
+	err = s.limited(remoteIP, func() (err error) { r, err = s.redeemPin(ctx, pin); return err })
+	return r, err
+}
+
+func (s *Service) redeemPin(ctx context.Context, pin string) (dto.PinRedeemResult, error) {
 	var zero dto.PinRedeemResult
 	s.pins.mu.Lock()
 	defer s.pins.mu.Unlock()
@@ -92,7 +97,7 @@ func (s *Service) RedeemPin(ctx context.Context, pin string) (dto.PinRedeemResul
 		s.pins.fails = s.pins.fails[1:]
 	}
 	if len(s.pins.fails) >= pinTries {
-		return zero, ErrTooManyAttempts
+		return zero, TooManyAttempts{pinWindow - now.Sub(s.pins.fails[0])}
 	}
 	want := normalPin(pin)
 	if want == "" {

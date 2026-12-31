@@ -25,7 +25,7 @@ var (
 	ErrDirectoryConfig      = errors.New("Die LDAP-Einstellungen sind unvollständig oder falsch")
 	ErrPasswordUnsupported  = errors.New("Das Passwort dieses Kontos kann hier nicht geändert werden")
 	ErrEmptyAdminPassword   = errors.New("Das Passwort eines Administrators darf nicht leer sein")
-	ErrTooManyAttempts      = errors.New("Zu viele falsche PINs, bitte später erneut versuchen")
+	ErrTooManyAttempts      = errors.New("Zu viele Fehlversuche, bitte später erneut versuchen")
 	ErrQuickConnectDisabled = errors.New("Quick Connect ist auf diesem Server nicht aktiv")
 	ErrAlreadyAuthorized    = errors.New("Die Anfrage ist schon freigegeben")
 	ErrBadRequest           = errors.New("Ungültige Anfrage")

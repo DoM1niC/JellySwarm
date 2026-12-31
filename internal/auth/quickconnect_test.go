@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 )
@@ -26,7 +28,7 @@ func TestQuickConnectDisabled(t *testing.T) {
 	if q.Enabled() {
 		t.Error("eingeschaltet")
 	}
-	_, err1 := q.TryConnect(quickClient)
+	_, err1 := q.TryConnect(quickClient, lan)
 	_, err2 := q.CheckRequestStatus("")
 	err3 := q.AuthorizeRequest(t.Context(), dto.EmptyID, "")
 	_, err4 := q.AuthorizedRequest("")
@@ -42,7 +44,7 @@ func TestQuickConnect(t *testing.T) {
 		t.Error("ausgeschaltet")
 	}
 	for _, c := range []ClientInfo{{"", "D", "I", "1"}, {"C", "", "I", "1"}, {"C", "D", "", "1"}, {"C", "D", "I", ""}} {
-		_, err := q.TryConnect(c)
+		_, err := q.TryConnect(c, lan)
 		wantErr(t, err, ErrBadRequest)
 	}
 	_, err := q.CheckRequestStatus("Unknown secret")
@@ -50,7 +52,7 @@ func TestQuickConnect(t *testing.T) {
 	_, err = q.AuthorizedRequest("Unknown secret")
 	wantErr(t, err, ErrNotFound)
 
-	res := must(q.TryConnect(quickClient))
+	res := must(q.TryConnect(quickClient, lan))
 	if len(res.Code) != 6 || len(res.Secret) != 64 || res.Authenticated {
 		t.Fatalf("%+v", res)
 	}
@@ -88,13 +90,37 @@ func TestQuickConnect(t *testing.T) {
 	}
 }
 
+func TestQuickConnectPerAddress(t *testing.T) {
+	t.Parallel()
+	q := newQuick(true)
+	now := time.Now()
+	q.now = func() time.Time { now = now.Add(time.Millisecond); return now }
+	long := must(q.TryConnect(ClientInfo{strings.Repeat("ä", 2000), "Device", "DeviceId", "1"}, "203.0.113.1"))
+	if n := len(long.AppName); n != quickField || !utf8.ValidString(long.AppName) {
+		t.Errorf("%d Bytes behalten", n)
+	}
+	first := must(q.TryConnect(quickClient, "203.0.113.9"))
+	check(t, q.AuthorizeRequest(t.Context(), dto.NewID(), first.Code))
+	second := must(q.TryConnect(quickClient, "203.0.113.9"))
+	for range quickPerOwner {
+		_ = must(q.TryConnect(quickClient, "203.0.113.9"))
+	}
+	if n := len(q.requests); n != quickPerOwner+2 {
+		t.Errorf("%d Anfragen offen", n)
+	}
+	_, err := q.CheckRequestStatus(second.Secret)
+	wantErr(t, err, ErrNotFound)
+	_ = must(q.CheckRequestStatus(first.Secret))
+	_ = must(q.CheckRequestStatus(long.Secret))
+}
+
 func TestQuickConnectExpiry(t *testing.T) {
 	t.Parallel()
 	q := newQuick(true)
 	now := time.Now()
 	q.now = func() time.Time { return now }
-	res := must(q.TryConnect(quickClient))
-	open := must(q.TryConnect(quickClient))
+	res := must(q.TryConnect(quickClient, lan))
+	open := must(q.TryConnect(quickClient, lan))
 	check(t, q.AuthorizeRequest(t.Context(), dto.NewID(), res.Code))
 	now = now.Add(10*time.Minute + 30*time.Second)
 	if _, err := q.CheckRequestStatus(res.Secret); err != nil {
@@ -105,9 +131,9 @@ func TestQuickConnectExpiry(t *testing.T) {
 	_, err = q.AuthorizedRequest(res.Secret)
 	wantErr(t, err, ErrNotFound)
 	for range quickMax - 1 {
-		_ = must(q.TryConnect(quickClient))
+		_ = must(q.TryConnect(quickClient, lan))
 	}
-	_, err = q.TryConnect(quickClient)
+	_, err = q.TryConnect(quickClient, lan)
 	wantErr(t, err, ErrServerBusy)
 
 	q.createSession = func(context.Context, dto.ID, string, string, string, string) (dto.AuthenticationResult, error) {

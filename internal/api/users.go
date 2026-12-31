@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"git.3dns.eu/3DNS/instant-server/internal/auth"
@@ -53,6 +55,9 @@ func authFail(c *Ctx, err error) error {
 	code, _ := auth.Status(err)
 	if code == http.StatusInternalServerError {
 		return err
+	}
+	if t := (auth.TooManyAttempts{}); errors.As(err, &t) {
+		c.W.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(t.Wait.Seconds()))))
 	}
 	return c.Text(code, "Error processing request.")
 }
@@ -408,7 +413,7 @@ func (s *Server) updateUserPassword(c *Ctx) error {
 		return authDone(c, s.Login.ChangePassword(ctx, u.ID, ""))
 	}
 	if !c.IsAdmin() || c.User() != nil && c.Str("userId") != "" && c.User().ID == u.ID {
-		err := s.Login.CheckPassword(ctx, u.ID, b.CurrentPw)
+		err := s.Login.CheckPassword(ctx, u.ID, b.CurrentPw, clientIP(c))
 		if errors.Is(err, auth.ErrInvalidCredentials) {
 			return &Error{Status: http.StatusForbidden, Text: "Invalid user or password entered."}
 		}

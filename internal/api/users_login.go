@@ -246,7 +246,7 @@ func (s *Server) forgotPasswordPin(c *Ctx) error {
 	if b.Pin == "" {
 		return fieldsRequired("Pin")
 	}
-	r, err := s.Login.RedeemPin(c.R.Context(), b.Pin)
+	r, err := s.Login.RedeemPin(c.R.Context(), b.Pin, clientIP(c))
 	if err != nil {
 		return authFail(c, err)
 	}
@@ -266,7 +266,7 @@ func quickFail(c *Ctx, err error, unknown string) error {
 
 func (s *Server) initiateQuickConnect(c *Ctx) error {
 	a := c.Auth
-	r, err := s.QuickConnect.TryConnect(auth.ClientInfo{App: a.Client, Device: a.Device, DeviceID: a.DeviceID, Version: a.Version})
+	r, err := s.QuickConnect.TryConnect(auth.ClientInfo{App: a.Client, Device: a.Device, DeviceID: a.DeviceID, Version: a.Version}, clientIP(c))
 	if err != nil {
 		return quickFail(c, err, "")
 	}

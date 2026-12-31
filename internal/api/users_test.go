@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -406,6 +407,23 @@ func TestLoginFails(t *testing.T) {
 	e.login(403, "sperre", "pw", "d")
 	if ev, want := e.ev.take(), "login:gibtsnicht:false:false login:sperre:true:false login:sperre:true:true login:sperre:true:false gesperrt:sperre login:sperre:true:false"; ev != want {
 		t.Errorf("%s\nstatt\n%s", ev, want)
+	}
+	n := config.Clone(e.Config.Network())
+	n.KnownProxies = dto.List[string]{"127.0.0.1"}
+	e.Net.Update(n)
+	for i := range 21 {
+		q, _ := http.NewRequestWithContext(t.Context(), "POST", e.h.URL+"/Users/AuthenticateByName", strings.NewReader(`{"Username":"gibtsnicht","Pw":"x"}`))
+		q.Header.Set("Content-Type", "application/json")
+		q.Header.Set("Authorization", `MediaBrowser Client="Test", Device="Gerät", DeviceId="d", Version="1"`)
+		q.Header.Set("X-Forwarded-For", "203.0.113.5")
+		a, err := http.DefaultClient.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Body.Close()
+		if wait, _ := strconv.Atoi(a.Header.Get("Retry-After")); i < 20 && a.StatusCode != 401 || i == 20 && (a.StatusCode != 429 || wait < 1 || wait > 300) {
+			t.Errorf("Versuch %d: %d, Retry-After %d", i, a.StatusCode, wait)
+		}
 	}
 	gross := `{"Username":"` + strings.Repeat("x", smallBody) + `"}`
 	if st, _, _ := call(t, e.h, "POST", "/Users/AuthenticateByName", "", gross); st != 413 {

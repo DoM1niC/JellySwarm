@@ -34,6 +34,7 @@ type Service struct {
 	locks keyLock
 	hash  chan struct{} // gleichzeitige Hash-Berechnungen: jede kostet rund 100 ms Rechenzeit
 	pins  pinGuard
+	tries throttle
 	dummy PasswordHash
 }
 
@@ -93,7 +94,11 @@ func isProvider(id, want string) bool { return strings.EqualFold(id, want) }
 // Authenticate prüft Name und Passwort und liefert das Konto. Fehler lassen sich mit errors.Is unterscheiden; ist das Verzeichnis nicht
 // erreichbar oder gebremst, zählt das nicht als Fehlversuch, und lokale Konten sind nicht betroffen.
 func (s *Service) Authenticate(ctx context.Context, name, password, remoteIP string) (*User, error) {
-	u, err := s.authenticate(ctx, name, password, remoteIP)
+	var u *User
+	err := s.limited(remoteIP, func() (err error) {
+		u, err = s.authenticate(ctx, name, password, remoteIP)
+		return err
+	})
 	switch {
 	case err == nil:
 		s.Log.Info("Angemeldet", "nutzer", u.Name, "von", remoteIP)
@@ -277,7 +282,11 @@ func (s *Service) savePassword(ctx context.Context, u *User, password string) er
 }
 
 // CheckPassword prüft das heutige Passwort eines angemeldeten Nutzers, bevor er es ändert; Fehlversuche zählen mit.
-func (s *Service) CheckPassword(ctx context.Context, id dto.ID, password string) error {
+func (s *Service) CheckPassword(ctx context.Context, id dto.ID, password, remoteIP string) error {
+	return s.limited(remoteIP, func() error { return s.checkPassword(ctx, id, password) })
+}
+
+func (s *Service) checkPassword(ctx context.Context, id dto.ID, password string) error {
 	u, err := s.Users.ByID(ctx, id)
 	if err != nil {
 		return err

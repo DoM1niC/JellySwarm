@@ -412,8 +412,8 @@ func TestLDAPChangePassword(t *testing.T) {
 	wantErr(t, svc.ChangePassword(t.Context(), id, ""), ErrPasswordUnsupported)
 	s.set(func(s *fakeLDAP) { s.writable = true })
 	check(t, svc.ChangePassword(t.Context(), id, "neu"))
-	check(t, svc.CheckPassword(t.Context(), id, "neu"))
-	wantErr(t, svc.CheckPassword(t.Context(), id, "pw-Max"), ErrInvalidCredentials)
+	check(t, svc.CheckPassword(t.Context(), id, "neu", lan))
+	wantErr(t, svc.CheckPassword(t.Context(), id, "pw-Max", lan), ErrInvalidCredentials)
 	if users.get(t, "Max").Password != "" {
 		t.Error("LDAP-Passwort in der Datenbank")
 	}
