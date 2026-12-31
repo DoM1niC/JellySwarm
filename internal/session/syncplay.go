@@ -23,9 +23,14 @@ func (m *Manager) NewSyncPlay() *syncplay.Manager {
 		},
 		CanAccess:  func(user dto.ID, items []dto.ID) bool { return m.canAccess(m.ctx, user, items) },
 		NowPlaying: m.nowPlayingFor,
+		Connected:  m.connected,
 	})
+	m.attached = sp.SessionBack
 	event.On(m.Bus, func(e event.SessionChanged) {
-		if e.Ended {
+		switch {
+		case e.Lost:
+			sp.SessionLost(e.Session.Id)
+		case e.Ended:
 			sp.SessionEnded(e.Session.Id)
 		}
 	})
@@ -35,6 +40,13 @@ func (m *Manager) NewSyncPlay() *syncplay.Manager {
 		}
 	})
 	return sp
+}
+
+func (m *Manager) connected(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.byID[id]
+	return s != nil && len(s.socks) > 0
 }
 
 func (m *Manager) nowPlayingFor(id string) (r syncplay.NowPlaying, ok bool) {

@@ -164,7 +164,11 @@ type playing struct {
 
 func (playing) kind() dto.GroupStateType { return dto.GroupStateTypePlaying }
 
-func (p playing) joined(g *group, s Session, _ dto.GroupStateType) { g.waitForJoined(s, p.kind()) }
+// joined lässt die anderen weiterschauen (das Original hält alle an, bis der Neue geladen hat): Er lädt für sich, meldet sich bereit und bekommt
+// darauf den laufenden Stand, wie jede Sitzung, die aus dem Tritt ist.
+func (playing) joined(g *group, s Session, _ dto.GroupStateType) {
+	g.sendQueue(s, currentSession, dto.PlayQueueUpdateReasonNewPlaylist)
+}
 
 func (playing) leaving(*group, Session, dto.GroupStateType) {}
 

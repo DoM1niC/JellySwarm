@@ -69,6 +69,7 @@ type Login struct {
 type SessionChanged struct {
 	Session dto.SessionInfoDto
 	Ended   bool
+	Lost    bool // beendet, weil die letzte Verbindung abriss
 }
 
 // PlaybackKind ist der Anlass einer Wiedergabemeldung.

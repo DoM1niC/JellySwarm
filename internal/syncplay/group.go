@@ -35,6 +35,17 @@ type member struct {
 	ping       int64
 	buffering  bool
 	ignoreWait bool
+	away       *time.Timer // läuft, solange die Verbindung fehlt; danach verlässt die Sitzung die Gruppe
+}
+
+// back meldet, ob die Sitzung gefehlt hat, und beendet die Frist.
+func (m *member) back() bool {
+	if m.away == nil {
+		return false
+	}
+	m.away.Stop()
+	m.away = nil
+	return true
 }
 
 // group entspricht Group. Alle Methoden außer waitExpired setzen voraus, dass mu gehalten wird.
@@ -73,7 +84,17 @@ func (g *group) addMember(s Session) {
 	}
 }
 
+// still meldet, ob genau dieser Teilnehmer noch fehlt (und nicht wiederkam oder neu beitrat).
+func (g *group) still(m *member) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return m.away != nil && slices.Contains(g.members, m)
+}
+
 func (g *group) removeMember(sessionID string) {
+	if m := g.member(sessionID); m != nil {
+		m.back()
+	}
 	g.members = slices.DeleteFunc(g.members, func(m *member) bool { return m.ID == sessionID })
 	g.updateDeadline(false)
 }
@@ -119,6 +140,45 @@ func (g *group) join(s Session) {
 	g.broadcast(s, allExceptCurrent, dto.SyncPlayUserJoinedUpdate{Type: dto.GroupUpdateTypeUserJoined, GroupId: g.id, Data: s.UserName})
 	g.state.joined(g, s, g.state.kind())
 	g.log.Info("SyncPlay-Gruppe beigetreten", "session", s.ID)
+}
+
+// restore bringt eine Sitzung, die schon dabei ist, auf den Stand der Gruppe, ohne die anderen anzuhalten. Ein Client, der noch spielt, braucht nur
+// den Befehl; einer, der neu geladen hat, fängt mit der Warteschlange von vorn an und meldet sich bereit.
+func (g *group) restore(m *member) {
+	s := m.Session
+	g.broadcast(s, currentSession, dto.SyncPlayGroupJoinedUpdate{Type: dto.GroupUpdateTypeGroupJoined, GroupId: g.id, Data: g.info()})
+	if g.queue.isPlaying() {
+		g.sendQueue(s, currentSession, dto.PlayQueueUpdateReasonNewPlaylist)
+	}
+	kind := dto.SendCommandTypePause
+	switch g.state.kind() {
+	case dto.GroupStateTypeIdle:
+		kind = dto.SendCommandTypeStop
+	case dto.GroupStateTypePlaying:
+		kind = dto.SendCommandTypeUnpause
+	}
+	g.sendCommand(s, currentSession, kind)
+	g.log.Info("SyncPlay: Sitzung ist wieder da", "session", s.ID)
+}
+
+func (g *group) detail(sessionID string) Detail {
+	d := Detail{ID: g.id, Name: g.name, State: g.state.kind(), ItemID: g.queue.playing().ItemId, PositionTicks: g.position}
+	if d.State == dto.GroupStateTypePlaying {
+		d.PositionTicks = g.sanitize(g.position + g.elapsed(dto.Now()))
+	}
+	for _, m := range g.members {
+		x := Member{UserID: m.UserID, Name: m.UserName, State: MemberReady, Ping: m.ping}
+		switch {
+		case m.away != nil:
+			x.State = MemberAway
+		case m.ignoreWait:
+			x.State = MemberAbsent
+		case m.buffering && d.State == dto.GroupStateTypeWaiting:
+			x.State = MemberLoading
+		}
+		d.Members, d.Own = append(d.Members, x), d.Own || m.ID == sessionID
+	}
+	return d
 }
 
 func (g *group) leave(s Session) {
@@ -249,7 +309,7 @@ func (g *group) startDelay() int64 {
 // Puffern und Warten
 
 func (g *group) buffering() bool {
-	return slices.ContainsFunc(g.members, func(m *member) bool { return m.buffering && !m.ignoreWait })
+	return slices.ContainsFunc(g.members, func(m *member) bool { return m.buffering && !m.ignoreWait && m.away == nil })
 }
 
 func (g *group) setBuffering(s Session, buffering bool) {
@@ -309,7 +369,7 @@ func (g *group) waitExpired() {
 	var late []string
 	var s Session // handelt stellvertretend; die Nachrichten gehen ohnehin an alle
 	for _, m := range g.members {
-		if m.buffering && !m.ignoreWait {
+		if m.buffering && !m.ignoreWait && m.away == nil {
 			if late = append(late, m.ID); len(late) == 1 {
 				s = m.Session
 			}

@@ -275,7 +275,7 @@ func (m *Manager) end(s *sess, nurLeer bool) {
 	if live != "" {
 		m.closeLive(live, s.id)
 	}
-	m.Bus.Publish(event.SessionChanged{Session: info, Ended: true})
+	m.Bus.Publish(event.SessionChanged{Session: info, Ended: true, Lost: nurLeer})
 	m.notify(feedSessions, true)
 }
 

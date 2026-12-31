@@ -172,6 +172,8 @@ func TestJoinerNeverReady(t *testing.T) {
 		h.setState(playing{})
 		joiner := Session{"joiner", dto.NewID(), "joiner"}
 		h.join(joiner)
+		h.expectState(dto.GroupStateTypePlaying) // anders als im Original schauen die anderen weiter, erst sein Puffern hält sie an
+		h.handle(joiner, dto.BufferRequestDto{When: dto.Now(), PlaylistItemId: h.queue.playing().PlaylistItemId})
 		h.expectState(dto.GroupStateTypeWaiting)
 
 		h.sleep(defaultWaitTimeout - time.Millisecond)
@@ -222,6 +224,8 @@ func TestReadyBeforeDeadline(t *testing.T) {
 		h.setState(playing{})
 		joiner := Session{"joiner", dto.NewID(), "joiner"}
 		h.join(joiner)
+		h.expectState(dto.GroupStateTypePlaying) // anders als im Original schauen die anderen weiter, erst sein Puffern hält sie an
+		h.handle(joiner, dto.BufferRequestDto{When: dto.Now(), PlaylistItemId: h.queue.playing().PlaylistItemId})
 		h.expectState(dto.GroupStateTypeWaiting)
 		h.handle(joiner, h.readyAt(h.position, true))
 		h.expectState(dto.GroupStateTypePlaying)

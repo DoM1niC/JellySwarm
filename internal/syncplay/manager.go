@@ -46,13 +46,19 @@ type Deps struct {
 	CanAccess func(userID dto.ID, items []dto.ID) bool
 
 	NowPlaying func(sessionID string) (NowPlaying, bool) // darf fehlen: neue Gruppen beginnen dann immer leer
-	Log        *slog.Logger                              // darf fehlen
+	// Connected meldet, ob die Sitzung gerade eine Dauerverbindung hat, ohne die sie keine Befehle bekommt. Darf fehlen: gilt dann als ja.
+	Connected func(sessionID string) bool
+	Log       *slog.Logger // darf fehlen
 }
 
 // ErrGroupName: Der Name einer neuen Gruppe ist zu lang (im Original Antwort 400).
 var ErrGroupName = errors.New("Gruppenname darf höchstens 200 Zeichen lang sein")
 
-const maxGroupName = 200
+const (
+	maxGroupName = 200
+	// So lange bleibt der Platz einer Sitzung frei, deren Verbindung abgerissen ist; das Original wirft sie sofort hinaus.
+	defaultGrace = 30 * time.Second
+)
 
 // Manager verwaltet alle Gruppen. Alle Methoden dürfen gleichzeitig aufgerufen werden und warten nie auf den Versand.
 //
@@ -62,6 +68,7 @@ type Manager struct {
 	out         *outbox
 	stop        context.CancelFunc
 	waitTimeout time.Duration
+	grace       time.Duration
 
 	membership sync.Mutex // serialisiert Anlegen, Beitreten und Verlassen
 
@@ -84,6 +91,7 @@ func New(deps Deps) *Manager {
 		out:         &outbox{ctx: ctx, send: deps.Send, log: deps.Log, queues: map[string][]message{}},
 		stop:        stop,
 		waitTimeout: defaultWaitTimeout,
+		grace:       defaultGrace,
 		sessions:    map[string]seat{},
 	}
 }
@@ -96,6 +104,9 @@ func (m *Manager) Close() {
 	for _, g := range m.allGroups() {
 		g.mu.Lock()
 		g.clearDeadline()
+		for _, x := range g.members {
+			x.back()
+		}
 		g.mu.Unlock()
 	}
 }
@@ -152,6 +163,7 @@ func (m *Manager) New(s Session, req dto.NewGroupRequestDto) (dto.GroupInfoDto, 
 	m.sessions[s.ID] = seat{g, s.UserID}
 	m.mu.Unlock()
 	g.create(s, strings.TrimSpace(req.GroupName), now)
+	m.missing(g, s.ID)
 	return g.info(), nil
 }
 
@@ -174,13 +186,17 @@ func (m *Manager) Join(s Session, req dto.JoinGroupRequestDto) {
 		m.update(s.ID, dto.SyncPlayLibraryAccessDeniedUpdate{Type: dto.GroupUpdateTypeLibraryAccessDenied, GroupId: g.id})
 		return
 	}
-	if m.groupOf(s.ID) != g {
+	if x := g.member(s.ID); x != nil {
+		x.back()
+		g.restore(x)
+	} else {
 		m.leave(s) // sperrt eine zweite Gruppe; das geht, weil es nur unter membership vorkommt
 		m.mu.Lock()
 		m.sessions[s.ID] = seat{g, s.UserID}
 		m.mu.Unlock()
+		g.join(s)
 	}
-	g.join(s)
+	m.missing(g, s.ID)
 }
 
 // Leave nimmt die Sitzung aus ihrer Gruppe; eine leere Gruppe verschwindet.
@@ -211,6 +227,47 @@ func (m *Manager) leave(s Session) bool {
 		g.log.Info("SyncPlay-Gruppe ist leer und wird entfernt")
 	}
 	return true
+}
+
+// missing gibt einer Sitzung ohne Verbindung noch eine Weile Zeit; bis dahin wartet niemand auf sie. Setzt membership und g.mu voraus.
+func (m *Manager) missing(g *group, sessionID string) {
+	x := g.member(sessionID)
+	if x == nil || x.away != nil || m.deps.Connected == nil || m.deps.Connected(sessionID) {
+		return
+	}
+	x.away = time.AfterFunc(m.grace, func() {
+		m.membership.Lock()
+		defer m.membership.Unlock()
+		if g := m.groupOf(sessionID); g != nil && g.still(x) {
+			g.log.Info("SyncPlay: Sitzung kam nicht zurück", "session", sessionID)
+			m.leave(x.Session)
+		}
+	})
+	g.state.leaving(g, x.Session, g.state.kind())
+}
+
+// SessionLost: Die Verbindung der Sitzung ist abgerissen, vielleicht nur kurz (Funkloch, neu geladene Seite).
+func (m *Manager) SessionLost(sessionID string) {
+	m.membership.Lock()
+	defer m.membership.Unlock()
+	if g := m.groupOf(sessionID); g != nil {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		m.missing(g, sessionID)
+	}
+}
+
+// SessionBack: Die Sitzung hat wieder eine Verbindung. Fehlte sie in ihrer Gruppe, bekommt sie deren Stand; die anderen merken davon nichts.
+func (m *Manager) SessionBack(sessionID string) {
+	m.membership.Lock()
+	defer m.membership.Unlock()
+	if g := m.groupOf(sessionID); g != nil {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if x := g.member(sessionID); x != nil && x.back() {
+			g.restore(x)
+		}
+	}
 }
 
 // SessionEnded nimmt eine beendete Sitzung aus ihrer Gruppe.
@@ -264,6 +321,44 @@ func (m *Manager) List(s Session) dto.List[dto.GroupInfoDto] {
 	for _, g := range m.allGroups() {
 		if info, ok := m.visible(g, s.UserID); ok {
 			l = append(l, info)
+		}
+	}
+	return l
+}
+
+// Zustand eines Teilnehmers in Details.
+const (
+	MemberReady   = "ready"
+	MemberLoading = "loading" // auf ihn wird gewartet
+	MemberAway    = "away"    // Verbindung abgerissen
+	MemberAbsent  = "absent"  // schaut gerade nicht mit
+)
+
+type Member struct {
+	UserID dto.ID
+	Name   string
+	State  string
+	Ping   int64 // ms
+}
+
+// Detail ist, was die Gruppenliste des Originals nicht verrät.
+type Detail struct {
+	ID            dto.ID
+	Name          string
+	State         dto.GroupStateType
+	ItemID        dto.ID // leer, wenn nichts geladen ist
+	PositionTicks int64
+	Members       []Member
+	Own           bool // die fragende Sitzung ist dabei
+}
+
+// Details liefert dieselben Gruppen wie List samt Titel und Stand der Teilnehmer.
+func (m *Manager) Details(s Session) (l []Detail) {
+	for _, g := range m.allGroups() {
+		if _, ok := m.visible(g, s.UserID); ok {
+			g.mu.Lock()
+			l = append(l, g.detail(s.ID))
+			g.mu.Unlock()
 		}
 	}
 	return l

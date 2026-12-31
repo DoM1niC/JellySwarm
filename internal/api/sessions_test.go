@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -367,13 +368,42 @@ func TestSyncPlayOverHTTP(t *testing.T) {
 	if e.soll(200, "GET", "/SyncPlay/List", ben, "", &l); len(l) != 1 || len(l[0].Participants) != 2 {
 		t.Errorf("%+v", l)
 	}
-	e.soll(204, "POST", "/SyncPlay/Leave", ben, "", nil)
-
-	trennen()
-	for range 500 {
-		if e.soll(200, "GET", "/SyncPlay/List", ben, "", &l); len(l) == 0 {
-			return
-		}
+	e.soll(403, "GET", "/Instant/Groups", anna, "", nil)
+	var d []struct {
+		GroupId dto.ID
+		ItemId  *dto.ID
+		Own     bool
+		Members []struct{ Name, State string }
 	}
-	t.Error("Gruppe bleibt nach dem Verbindungsabbruch bestehen")
+	if e.soll(200, "GET", "/Instant/Groups", ben, "", &d); len(d) != 1 || d[0].GroupId != g.GroupId || !d[0].Own || len(d[0].Members) != 2 || d[0].Members[0].State == "" {
+		t.Errorf("%+v", d)
+	}
+	e.soll(204, "POST", "/SyncPlay/Leave", ben, "", nil)
+	if e.soll(200, "GET", "/Instant/Groups", ben, "", &d); len(d) != 1 || d[0].Own || len(d[0].Members) != 1 {
+		t.Errorf("nach dem Verlassen: %+v", d)
+	}
+
+	// Anders als im Original bleibt der Platz nach einem Abriss eine Weile frei (Ablauf der Frist: syncplay.TestGrace).
+	stand := func(want bool) {
+		t.Helper()
+		for range 500 {
+			if e.soll(200, "GET", "/Instant/Groups", ben, "", &d); len(d) != 1 || len(d[0].Members) != 1 {
+				t.Fatalf("%+v", d)
+			}
+			if (d[0].Members[0].State == "away") == want {
+				return
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		t.Fatalf("Zustand %q, unterbrochen soll %v sein", d[0].Members[0].State, want)
+	}
+	stand(false)
+	trennen()
+	stand(true)
+	ws, _, err = websocket.Dial(t.Context(), strings.Replace(e.h.URL, "http", "ws", 1)+"/socket?ApiKey="+e.tok+"&deviceId=test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	stand(false)
 }

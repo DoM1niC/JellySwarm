@@ -203,6 +203,9 @@ func (m *Manager) Socket(w http.ResponseWriter, r *http.Request, i Info, u *stor
 		}
 	}
 	go c.writer()
+	if m.attached != nil {
+		m.attached(s.id)
+	}
 	defer func() {
 		c.close(websocket.StatusNormalClosure, "")
 		m.detach(c)

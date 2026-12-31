@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/images"
 	"git.3dns.eu/3DNS/instant-server/internal/syncplay"
 )
 
@@ -74,6 +75,48 @@ func (s *Server) registerSyncPlay() {
 	syncOp(s, "SyncPlaySetRepeatMode", p.SetRepeatMode)
 	syncOp(s, "SyncPlaySetShuffleMode", p.SetShuffleMode)
 	syncOp(s, "SyncPlayPing", p.Ping)
+	s.on("GetInstantGroups", func(c *Ctx) error {
+		x, err := s.syncSession(c)
+		if err != nil {
+			return err
+		}
+		l := dto.List[groupDetailDto]{}
+		for _, g := range p.Details(x) {
+			d := groupDetailDto{GroupId: g.ID, GroupName: g.Name, State: g.State, ItemId: g.ItemID, PositionTicks: g.PositionTicks, Own: g.Own}
+			for _, m := range g.Members {
+				k := groupMemberDto{Id: m.UserID, Name: m.Name, State: m.State, Ping: m.Ping}
+				if u, err := s.Store.User(c.R.Context(), m.UserID); err == nil && u != nil && u.ImagePath != "" {
+					k.PrimaryImageTag = images.CacheTag(u.ImagePath, u.ImageModified)
+				}
+				d.Members = append(d.Members, k)
+			}
+			l = append(l, d)
+		}
+		return c.JSON(l)
+	})
+}
+
+func init() {
+	legacy = append(legacy, ContractRoute{"GET", "/Instant/Groups", "GetInstantGroups", []string{"DefaultAuthorization", "SyncPlayHasAccess", "SyncPlayJoinGroup"}})
+}
+
+// groupDetailDto ergänzt /SyncPlay/List für die eigenen Clients: was läuft und auf wen gewartet wird.
+type groupDetailDto struct {
+	GroupId       dto.ID
+	GroupName     string
+	State         dto.GroupStateType
+	ItemId        dto.ID `json:",omitzero"`
+	PositionTicks int64
+	Own           bool
+	Members       dto.List[groupMemberDto]
+}
+
+type groupMemberDto struct {
+	Id              dto.ID
+	Name            string
+	PrimaryImageTag string `json:",omitempty"`
+	State           string // ready, loading, away, absent
+	Ping            int64
 }
 
 // syncOp meldet einen Handler an, der eine Anfrage an die Gruppe der Sitzung weitergibt; das Ergebnis kommt über den WebSocket.
@@ -97,7 +140,7 @@ func (s *Server) syncSession(c *Ctx) (x syncplay.Session, err error) {
 		return x, err
 	}
 	if u := c.User(); u != nil {
-		x.UserID, x.UserName = u.ID, u.Name
+		x.UserID, x.UserName = u.ID, u.Label()
 	}
 	return x, nil
 }

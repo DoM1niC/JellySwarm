@@ -82,6 +82,7 @@ type Manager struct {
 	library  libraryNotifier
 	changes  userDataNotifier
 	refresh  refreshNotifier
+	attached func(id string) // eine Sitzung hat eine neue Verbindung (SyncPlay)
 }
 
 // New legt einen Manager an und meldet ihn beim Bus an.
