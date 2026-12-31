@@ -287,6 +287,19 @@ func TestListingsCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Die Sender werden erst neu gelesen, wenn sich die Datei ändert
+	first, err := s.guideChannels(t.Context(), &p, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, err := s.guideChannels(t.Context(), &p, false); err != nil || g != first {
+		t.Errorf("unveränderte Datei neu gelesen: %v", err)
+	}
+	now := time.Now().Add(-time.Minute)
+	_ = os.Chtimes(file, now, now)
+	if g, err := s.guideChannels(t.Context(), &p, false); err != nil || g == first {
+		t.Errorf("geänderte Datei nicht gelesen: %v", err)
+	}
 	if b, _ := os.ReadFile(file); !bytes.HasPrefix(b, []byte("<tv")) {
 		t.Errorf("nicht entpackt: %q", b)
 	}

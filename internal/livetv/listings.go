@@ -163,6 +163,8 @@ func (c ctxReader) Read(b []byte) (int, error) {
 
 // guideChannels sind die Sender einer Programmquelle, auffindbar nach Kennung, Nummer und Name (EpgChannelData).
 type guideChannels struct {
+	stand                  time.Time // der Datei, aus der sie stammen
+	language               string
 	all                    []Channel
 	byID, byNumber, byName map[string]*Channel
 }
@@ -215,9 +217,28 @@ func (g *guideChannels) find(l []dto.NameValuePair, c *Channel) *Channel {
 	return nil
 }
 
+// guideChannels liefert die Sender einer Quelle. Ohne cached gilt der Stand der Programmdatei; ist sie unverändert, wird auch dann nicht neu gelesen.
 func (s *Service) guideChannels(ctx context.Context, p *dto.ListingsProviderInfo, cached bool) (*guideChannels, error) {
-	if v, ok := s.guides.Load(p.Id); ok && cached {
-		return v.(*guideChannels), nil
+	known := func() *guideChannels {
+		v, _ := s.guides.Load(p.Id)
+		g, _ := v.(*guideChannels)
+		return g
+	}
+	if g := known(); g != nil && cached {
+		return g, nil
+	}
+	file, err := s.xmltv(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	defer s.listingLocks.lock("sender|" + file)()
+	st, err := os.Stat(file)
+	if err != nil {
+		return nil, err
+	}
+	language := s.listingsLanguage(p)
+	if g := known(); g != nil && g.stand.Equal(st.ModTime()) && g.language == language {
+		return g, nil
 	}
 	var l []Channel
 	if err := s.withListings(ctx, p, func(r io.Reader, language string) (err error) {
@@ -227,6 +248,7 @@ func (s *Service) guideChannels(ctx context.Context, p *dto.ListingsProviderInfo
 		return nil, err
 	}
 	g := newGuideChannels(l)
+	g.stand, g.language = st.ModTime(), language
 	if p.Id != "" {
 		s.guides.Store(p.Id, g)
 	}
