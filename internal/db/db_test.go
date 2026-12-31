@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
@@ -144,4 +146,76 @@ func TestPostgresDDL(t *testing.T) {
 	if strings.Contains(ddl, "FK_") || strings.Count(fk, "ALTER TABLE") < 20 {
 		t.Error("Fremdschlüssel nicht getrennt")
 	}
+}
+
+// Der Vorrat an vorbereiteten Abfragen ist begrenzt; verdrängt wird die am längsten unbenutzte, aber keine, die gerade jemand benutzt.
+func TestPreparedLimit(t *testing.T) {
+	each(t, func(t *testing.T, d *DB) {
+		text := func(n int) string { return "SELECT CAST(? AS INTEGER) + " + strconv.Itoa(n) }
+		ask := func(n int) {
+			var got int
+			if err := d.QueryRow(t.Context(), text(n), 1).Scan(&got); err != nil || got != n+1 {
+				t.Errorf("%d: %d, %v", n, got, err)
+			}
+		}
+		stored := func(n int) bool { _, ok := d.stmts.Load(text(n)); return ok }
+		for n := range maxStmts {
+			ask(n)
+		}
+		rows, err := d.Query(t.Context(), "SELECT 1 WHERE 1 = ? UNION ALL SELECT 2", 1)
+		if err != nil || !rows.Next() {
+			t.Fatal(err)
+		}
+		if ask(1); stored(0) || !stored(1) {
+			t.Error("die am längsten unbenutzte Abfrage ist nicht verdrängt")
+		}
+		var wg sync.WaitGroup
+		for g := range 8 {
+			wg.Go(func() {
+				for n := range 1500 {
+					ask(1) // ständig gebraucht
+					ask(n % 600)
+					ask(1000 + 2000*g + n)
+				}
+			})
+		}
+		wg.Wait()
+		count := 0
+		d.stmts.Range(func(_, _ any) bool { count++; return true })
+		if count > maxStmts || int(d.stmtCount.Load()) != count || !stored(1) {
+			t.Errorf("%d vorbereitete Abfragen, gezählt %d", count, d.stmtCount.Load())
+		}
+		if !rows.Next() || rows.Err() != nil {
+			t.Error("Zeilen einer verdrängten Abfrage nicht mehr lesbar", rows.Err())
+		}
+		rows.Close()
+	})
+}
+
+func TestReboundLimit(t *testing.T) {
+	for n := range 3 * maxRebound {
+		if s := Rebind(Postgres, "SELECT ?, "+strconv.Itoa(n)); s != "SELECT $1, "+strconv.Itoa(n) {
+			t.Fatal(s)
+		}
+	}
+	n := 0
+	rebound.Range(func(_, _ any) bool { n++; return true })
+	if n > maxRebound {
+		t.Error(n)
+	}
+}
+
+func BenchmarkQueryRow(b *testing.B) {
+	d, err := Open(b.Context(), filepath.Join(b.TempDir(), "jellyfin.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer d.Close()
+	b.RunParallel(func(p *testing.PB) {
+		for n := 0; p.Next(); n++ {
+			if err := d.QueryRow(b.Context(), `SELECT ? + `+strconv.Itoa(n%50), 1).Scan(new(int)); err != nil {
+				b.Error(err)
+			}
+		}
+	})
 }

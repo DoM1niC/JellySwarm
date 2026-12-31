@@ -56,8 +56,10 @@ type Querier interface {
 type DB struct {
 	read, write *sql.DB
 	dialect     Dialect
-	stmts       sync.Map // Abfragetext → *sql.Stmt (nur Lesen)
+	stmts       sync.Map // Abfragetext → *prepared (nur Lesen)
 	stmtCount   atomic.Int32
+	stmtClock   atomic.Int64
+	evicting    sync.Mutex
 	slow        time.Duration
 }
 
@@ -125,7 +127,12 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 
 // Close schließt alle Verbindungen.
 func (d *DB) Close() error {
-	d.stmts.Range(func(_, s any) bool { s.(*sql.Stmt).Close(); return true })
+	d.stmts.Range(func(q, x any) bool {
+		if d.stmts.CompareAndDelete(q, x) {
+			x.(*prepared).release()
+		}
+		return true
+	})
 	if d.read != nil && d.read != d.write {
 		d.read.Close()
 	}
@@ -144,27 +151,86 @@ func (d *DB) Ping(ctx context.Context) error {
 // Dialect liefert die Datenbankart.
 func (d *DB) Dialect() Dialect { return d.dialect }
 
-// stmt hält vorbereitete Leseabfragen vor; das Übersetzen kostet bei SQLite oft mehr als das Ausführen.
-// maxStmts begrenzt die vorbereiteten Abfragen: Filter aus Anfragen ergeben beliebig viele Abfragetexte.
-const maxStmts = 1500
+// maxStmts begrenzt die vorbereiteten Abfragen: Filter aus Anfragen ergeben beliebig viele Abfragetexte, und bei SQLite hält jede Verbindung
+// zu jedem einige zehn Kilobyte.
+const maxStmts = 300
 
-func (d *DB) stmt(ctx context.Context, q string) *sql.Stmt {
-	if s, ok := d.stmts.Load(q); ok {
-		return s.(*sql.Stmt)
+// prepared ist eine vorbereitete Leseabfrage. Geschlossen wird sie, wenn sie verdrängt ist und sie niemand mehr in der Hand hat; Zeilen, die dann noch
+// gelesen werden, schützt database/sql selbst.
+type prepared struct {
+	*sql.Stmt
+	refs atomic.Int32 // der Vorrat und alle, die sie gerade benutzen; 0 = geschlossen
+	used atomic.Int64
+}
+
+func (p *prepared) take() bool {
+	for {
+		n := p.refs.Load()
+		if n == 0 {
+			return false
+		}
+		if p.refs.CompareAndSwap(n, n+1) {
+			return true
+		}
 	}
-	if d.stmtCount.Load() >= maxStmts {
-		return nil
+}
+
+func (p *prepared) release() {
+	if p.refs.Add(-1) == 0 {
+		p.Close()
+	}
+}
+
+// stmt hält vorbereitete Leseabfragen vor; das Übersetzen kostet bei SQLite oft mehr als das Ausführen. Wer eine bekommt, gibt sie mit release zurück.
+func (d *DB) stmt(ctx context.Context, q string) *prepared {
+	if x, ok := d.stmts.Load(q); ok {
+		if p := x.(*prepared); p.take() {
+			p.used.Store(d.stmtClock.Add(1))
+			return p
+		}
 	}
 	s, err := d.read.PrepareContext(ctx, Rebind(d.dialect, q))
 	if err != nil {
 		return nil
 	}
-	if alt, da := d.stmts.LoadOrStore(q, s); da {
-		s.Close()
-		return alt.(*sql.Stmt)
+	p := &prepared{Stmt: s}
+	p.refs.Store(2)
+	p.used.Store(d.stmtClock.Add(1))
+	for {
+		x, there := d.stmts.LoadOrStore(q, p)
+		if !there {
+			break
+		}
+		if old := x.(*prepared); old.take() {
+			s.Close()
+			return old
+		}
 	}
-	d.stmtCount.Add(1)
-	return s
+	if d.stmtCount.Add(1) > maxStmts {
+		d.evict()
+	}
+	return p
+}
+
+// evict verdrängt, was am längsten niemand mehr gebraucht hat.
+func (d *DB) evict() {
+	d.evicting.Lock()
+	defer d.evicting.Unlock()
+	for d.stmtCount.Load() > maxStmts {
+		var key any
+		var oldest *prepared
+		d.stmts.Range(func(q, x any) bool {
+			if p := x.(*prepared); oldest == nil || p.used.Load() < oldest.used.Load() {
+				key, oldest = q, p
+			}
+			return true
+		})
+		if oldest == nil || !d.stmts.CompareAndDelete(key, oldest) { // nur, wenn die Datenbank gerade geschlossen wird
+			return
+		}
+		d.stmtCount.Add(-1)
+		oldest.release()
+	}
 }
 
 func (d *DB) messen(q string, start time.Time) {
@@ -190,6 +256,7 @@ func (d *DB) Query(ctx context.Context, q string, args ...any) (*sql.Rows, error
 	var err error
 	if s := d.stmt(ctx, q); s != nil {
 		r, err = s.QueryContext(ctx, args...)
+		s.release()
 	} else {
 		r, err = d.read.QueryContext(ctx, Rebind(d.dialect, q), args...)
 	}
@@ -203,6 +270,7 @@ func (d *DB) Query(ctx context.Context, q string, args ...any) (*sql.Rows, error
 func (d *DB) QueryRow(ctx context.Context, q string, args ...any) *sql.Row {
 	defer d.messen(q, time.Now())
 	if s := d.stmt(ctx, q); s != nil {
+		defer s.release()
 		return s.QueryRowContext(ctx, args...)
 	}
 	return d.read.QueryRowContext(ctx, Rebind(d.dialect, q), args...)
@@ -280,7 +348,12 @@ func (d *DB) Tx(ctx context.Context, f func(*Tx) error) (err error) {
 	return tx.Commit()
 }
 
-var rebound sync.Map
+const maxRebound = 1000
+
+var (
+	rebound      sync.Map
+	reboundCount atomic.Int32
+)
 
 // Rebind ersetzt ? durch $1, $2 … für PostgreSQL (nicht in Texten und Bezeichnern).
 func Rebind(d Dialect, q string) string {
@@ -311,7 +384,10 @@ func Rebind(d Dialect, q string) string {
 		b.WriteByte(c)
 	}
 	r := b.String()
-	rebound.Store(q, r)
+	if _, there := rebound.LoadOrStore(q, r); !there && reboundCount.Add(1) > maxRebound { // selten und schnell neu gebaut
+		reboundCount.Store(0)
+		rebound.Clear()
+	}
 	return r
 }
 
