@@ -122,8 +122,8 @@ Regeln für Heimnetz und Internet greifen falsch. Caddyfile und nginx.conf zeige
 
 ## Starten
 Wie das Original: gleiche Schalter (`--datadir`, `--configdir` …) und Umgebungsvariablen (`JELLYFIN_DATA_DIR` …). Jede davon gilt auch mit
-`JELLYSWARM_` am Anfang; steht beides da, geht dieser Name vor. Wer sich den Rückweg offenhalten will, bleibt bei `JELLYFIN_`, denn nur das versteht auch das Original. Das `Dockerfile` setzt auf `jellyfin/jellyfin:12.4` auf und
-übernimmt dessen ffmpeg und Grafiktreiber. Zusätzlich:
+`JELLYSWARM_` am Anfang; steht beides da, geht dieser Name vor. Wer sich den Rückweg offenhalten will, bleibt bei `JELLYFIN_`, denn nur das versteht auch das Original. Das `Dockerfile` übernimmt aus
+`jellyfin/jellyfin:12.4` ffmpeg, Grafiktreiber, Schriften und die alte Oberfläche, nicht aber den .NET-Server. Zusätzlich:
 
 | Variable | Bedeutung |
 |---|---|
