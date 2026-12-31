@@ -121,7 +121,7 @@ func (s *Service) RecordingSource(ctx context.Context, i *store.Item) *dto.Media
 		q.Id, q.Name, q.Path, q.Protocol = i.ID.String(), i.Name, i.Path, dto.MediaProtocolFile // im Original die Kennung des Timers, die kein Client kennt
 		q.EncoderPath, q.EncoderProtocol = s.localURL()+"/LiveTv/LiveRecordings/"+r.timer.ID+"/stream", dto.P(dto.MediaProtocolHttp)
 		q.RequiresOpening, q.RequiresClosing, q.SupportsDirectPlay, q.SupportsDirectStream, q.BufferMs, q.IgnoreDts, q.IgnoreIndex = false, false, false, true, dto.P(0), true, true
-		s.examine(ctx, &q, r.timer.ID, "")
+		s.examine(ctx, &q, r.timer.ID, "", false)
 		if len(q.MediaStreams) == 0 {
 			return &q // vielleicht steht noch zu wenig in der Datei
 		}
@@ -393,7 +393,7 @@ func (s *Service) encode(ctx context.Context, q *dto.MediaSourceInfo, path strin
 	if ua := q.RequiredHttpHeaders["User-Agent"]; ua != "" && q.Protocol == dto.MediaProtocolHttp {
 		args = append(args, "-user_agent", strings.NewReplacer("\r", "", "\n", "").Replace(ua))
 	}
-	args = append(args, "-analyzeduration", "5000000", "-i", q.Path, "-codec:v:0", "copy", "-fflags", "+genpts", "-map_metadata", "-1", "-threads", strconv.Itoa(max(0, s.Config.Encoding().EncodingThreadCount)),
+	args = append(args, "-analyzeduration", "5000000", "-i", cmp.Or(q.EncoderPath, q.Path), "-codec:v:0", "copy", "-fflags", "+genpts", "-map_metadata", "-1", "-threads", strconv.Itoa(max(0, s.Config.Encoding().EncodingThreadCount)),
 		"-codec:a:0", "copy", "-sn", "-y", path)
 	// Erst höflich beenden, damit die Datei ordentlich schließt.
 	cmd := exec.Command(cmp.Or(s.FFmpeg, "ffmpeg"), args...)

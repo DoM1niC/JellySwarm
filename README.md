@@ -57,7 +57,8 @@ zeitlich begrenzen und löschen (Einstellungen → Statistik). Sie liegt in der 
 Sender kommen aus M3U-Listen (Adresse oder Datei) und von HDHomeRun-Geräten, das Programm aus XMLTV (auch gzip). Eingerichtet wird beides unter `/admin/livetv`, dort lässt sich auch zuordnen, welcher Sender welches Programm bekommt;
 Aufnahmeordner, Vor- und Nachlauf stehen unter `/admin/settings/livetv`. `livetv.xml`, `timers.json`, `seriestimers.json` und die Einträge in der Datenbank sind dieselben wie beim Original.
 Mehrere Zuschauer eines Senders teilen sich einen Strom, auch mit einer Aufnahme. Adressen von Anbietern (oft mit Zugangsdaten) sehen nur Administratoren, Clients spielen immer über diesen Server.
-Sehen darf Live-TV, wer das Recht dazu hat; Aufnehmen ist ein eigenes Recht.
+Von HLS-Sendern holt der Server nur die beste Bildgröße und ihren Ton. Das Einschalten dauert so ein bis zwei Sekunden; „In Echtzeit einlesen“ ist für echte Sender nicht nötig.
+Sehen darf Live-TV, wer das Recht dazu hat; Aufnehmen ist ein eigenes Recht. Beides lässt sich unter `/admin/users` mit „Mehrere auswählen“ für viele Konten auf einmal setzen.
 Aufnahmen gehören in einen eigenen Ordner, nicht in eine vorhandene Serienbibliothek: Die Regel „nur die letzten n Folgen behalten“ löscht wie beim Original ältere Folgen im ganzen Ordner der Serie.
 
 ## Problemmeldungen

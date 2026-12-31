@@ -116,19 +116,27 @@ func (s *Service) live(ctx context.Context, x *session) (string, error) {
 		return "", err
 	}
 	defer unlock()
-	var j *Job
-	if fileExists(path) {
-		j = s.begin(path, Hls)
-	} else {
+	// Clients fragen erneut, wenn ihnen der Anfang zu lange dauert. Anders als im Original beginnt dann nicht alles von vorn: Sie warten auf den Lauf,
+	// den es schon gibt.
+	j := s.begin(path, Hls)
+	if !fileExists(path) && (j == nil || j.exited()) {
+		s.end(j)
 		if j, err = s.run(ctx, x, path, func() string { return x.h.hlsArgs(x.st, path, true, 0) }); err != nil {
-			return "", err
-		}
-		if err := waitSegments(ctx, j, path, x.st.minSegments()); err != nil {
-			s.end(j)
 			return "", err
 		}
 	}
 	defer s.end(j)
+	if j != nil {
+		want := x.st.minSegments()
+		if err := waitSegments(ctx, j, path, want); err != nil {
+			return "", err
+		}
+		if want < 3 { // Mit einem einzigen Stück reicht das Polster kaum bis zum nächsten Abruf der Liste. Meist ist das zweite gleich da.
+			more, cancel := context.WithTimeout(ctx, secondSegment)
+			_ = waitSegments(more, j, path, want+1)
+			cancel()
+		}
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -137,6 +145,9 @@ func (s *Service) live(ctx context.Context, x *session) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(f, 32<<20))
 	return liveText(string(b), path, x.st.Req.SegmentContainer), err
 }
+
+// secondSegment ist, was ein weiteres Stück am Anfang höchstens kosten darf.
+const secondSegment = 500 * time.Millisecond
 
 // waitSegments ist WaitForMinimumSegmentCount; endet ffmpeg vorher, gilt, was da ist.
 func waitSegments(ctx context.Context, j *Job, path string, want int) error {

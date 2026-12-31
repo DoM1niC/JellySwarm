@@ -360,7 +360,7 @@ func (st *State) segmentLength() int {
 		apple := contains(ua, "AppleTV") || contains(ua, "cfnetwork") || contains(ua, "ipad") || contains(ua, "iphone") ||
 			contains(ua, "ipod")
 		if st.segmentedLive() && !apple {
-			return 3
+			return 2 // im Original 3: So lang muss das erste Stück mindestens sein, bevor es ein Bild gibt
 		}
 		return 6
 	}

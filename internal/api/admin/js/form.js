@@ -62,7 +62,7 @@ function ordered(value, changed, id) {
 }
 
 // control baut das Eingabefeld. get() liefert den Wert, wie er gespeichert wird.
-function control(f, value, options, changed) {
+export function control(f, value, options, changed) {
   const id = 'f' + ++ids, on = { onchange: changed, oninput: changed };
   switch (f.type) {
     case 'bool': {

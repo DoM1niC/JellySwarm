@@ -349,6 +349,32 @@ func TestE2EFmp4(t *testing.T) {
 	e.clean()
 }
 
+// Dauert der Anfang eines Senders länger, als der Client wartet, fragt er noch einmal. Das darf keinen zweiten Lauf auslösen.
+func TestE2ELiveAgain(t *testing.T) {
+	dir := t.TempDir()
+	slow, starts := filepath.Join(dir, "ffmpeg.sh"), filepath.Join(dir, "starts")
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\necho x >>"+starts+"\nsleep 1\nexec ffmpeg \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t, func(d *Deps) { d.FFmpeg = slow })
+	path := "/Videos/" + clipID.String() + "/live.m3u8?DeviceId=d&PlaySessionId=nochmal&VideoCodec=h264&AudioCodec=aac&VideoBitrate=300000&SegmentContainer=ts&MinSegments=2&AllowVideoStreamCopy=false"
+	for range 2 {
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		r, _ := http.NewRequestWithContext(ctx, http.MethodGet, e.url+path, nil)
+		if res, err := http.DefaultClient.Do(r); err == nil {
+			res.Body.Close()
+			t.Error("antwortet, bevor es etwas gibt")
+		}
+		cancel()
+	}
+	if text := string(e.get(path)); strings.Count(text, "#EXTINF") < 2 {
+		t.Errorf("%s", text)
+	}
+	if b, _ := os.ReadFile(starts); string(b) != "x\n" {
+		t.Errorf("ffmpeg läuft %d-mal", len(b)/2)
+	}
+}
+
 func TestE2ELive(t *testing.T) {
 	e := newEnv(t, nil)
 	base := "/Videos/" + clipID.String() + "/"

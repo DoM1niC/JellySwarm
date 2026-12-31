@@ -234,7 +234,19 @@ func (s *Server) closeLiveStream(c *Ctx) error {
 // liveStreamFile liefert einen geteilten Strom, solange er läuft. Der Weg braucht wie im Original keine Anmeldung: Die Kennung ist zufällig, steht
 // nur in Antworten an Berechtigte und gilt nur, bis der Strom endet.
 func (s *Server) liveStreamFile(c *Ctx) error {
-	l := s.LiveTV.SharedStream(c.Need("streamId"))
+	id := c.Need("streamId")
+	if c.Need("container") == "m3u8" { // die gekürzte Liste eines HLS-Senders für ffmpeg
+		text, ok := s.LiveTV.Manifest(c.R.Context(), id)
+		if !ok {
+			return ErrNotFound
+		}
+		h := c.W.Header()
+		h.Set("Content-Type", transcode.MimeType("file.m3u8"))
+		h.Set("Cache-Control", "no-store")
+		_, err := io.WriteString(c.W, text)
+		return err
+	}
+	l := s.LiveTV.SharedStream(id)
 	if l == nil {
 		return ErrNotFound
 	}

@@ -45,6 +45,7 @@ type LiveStream struct {
 	channel   dto.ID
 	source    dto.MediaSourceInfo // nach dem Öffnen unverändert
 	shared    *sharedStream       // nil: ffmpeg und Zuschauer rufen den Sender einzeln ab
+	manifest  *manifest           // gekürzte Liste eines HLS-Senders, die ffmpeg statt der ganzen bekommt
 	users     int                 // geschützt durch streams.mu
 	ready     chan struct{}       // zu, sobald source ausgelesen ist
 	used      atomic.Int64
@@ -218,7 +219,19 @@ func (s *Service) openOn(ctx context.Context, x tunedChannel, i *store.Item, sou
 	}
 	normalize(&q, i.MediaType != dto.MediaTypeAudio)
 	l := &LiveStream{tuner: x.tuner.Id, original: q.Id, channel: i.ID, users: 1, ready: make(chan struct{})}
-	l.ID = providerPrefix + servicePrefix + q.Id
+	// Jedes Öffnen bekommt eine eigene Kennung, anders als im Original: Endet ein alter Lauf von ffmpeg erst nach dem erneuten Einschalten, meldete
+	// er sonst den neuen Strom ab.
+	l.ID = providerPrefix + servicePrefix + q.Id + "_" + dto.NewID().String()
+	if q.Protocol == dto.MediaProtocolHttp && !q.RequiresLooping && slices.Contains(playlists, extension(q.Path)) {
+		var apart bool
+		if l.manifest, apart = s.shorten(ctx, q.Path, q.RequiredHttpHeaders["User-Agent"]); apart {
+			q.IgnoreDts = false // mit diesem Schalter verliert ffmpeg den getrennten Ton und wartet zehn Sekunden auf ihn
+		}
+		if l.manifest != nil {
+			// Nur für ffmpeg: In der Liste stehen die Adressen des Anbieters, Clients erfahren sie nicht.
+			q.EncoderPath, q.EncoderProtocol = s.localURL()+"/LiveTv/LiveStreamFiles/"+l.manifest.id+"/stream.m3u8", dto.P(dto.MediaProtocolHttp)
+		}
+	}
 	if shared {
 		if l.shared, err = s.share(ctx, q.Path, q.RequiredHttpHeaders["User-Agent"]); err != nil {
 			return nil, err
@@ -231,10 +244,6 @@ func (s *Service) openOn(ctx context.Context, x tunedChannel, i *store.Item, sou
 	l.source = q
 	l.touch()
 	s.streams.mu.Lock()
-	if old := s.streams.open[l.ID]; old != nil { // nicht teilbar: Der zweite Abruf bekommt eine eigene Kennung
-		l.ID += "_" + dto.NewID().String()
-		l.source.LiveStreamId = l.ID
-	}
 	if s.streams.open == nil {
 		s.streams.open = map[string]*LiveStream{}
 	}
@@ -245,7 +254,7 @@ func (s *Service) openOn(ctx context.Context, x tunedChannel, i *store.Item, sou
 		defer close(l.ready)
 		ctx, cancel := context.WithTimeout(s.base, openTime)
 		defer cancel()
-		s.examine(ctx, &l.source, l.ID, q.OpenToken)
+		s.examine(ctx, &l.source, l.ID, q.OpenToken, l.manifest != nil)
 	})
 	return l, nil
 }
@@ -284,9 +293,13 @@ func (s *Service) localURL() string {
 }
 
 // examine liest die Spuren aus (AddMediaInfoWithProbe). Mit token wird das Ergebnis gemerkt, damit der Sender beim nächsten Mal sofort läuft.
-func (s *Service) examine(ctx context.Context, q *dto.MediaSourceInfo, id, token string) {
+func (s *Service) examine(ctx context.Context, q *dto.MediaSourceInfo, id, token string, short bool) {
 	if q.SupportsProbing && !slices.ContainsFunc(q.MediaStreams, func(t dto.MediaStream) bool { return t.Index != -1 }) && s.Probe != nil {
-		file := filepath.Join(s.Config.Cache(), "mediainfo", md5(token)+".json")
+		key := token
+		if short { // nicht mit dem verwechseln, was für die ganze Liste gemerkt ist: Dort steht die erste Größe, nicht die beste
+			key += "_best"
+		}
+		file := filepath.Join(s.Config.Cache(), "mediainfo", md5(key)+".json")
 		var m dto.MediaSourceInfo
 		b, err := []byte(nil), os.ErrNotExist
 		if token != "" {
@@ -298,7 +311,11 @@ func (s *Service) examine(ctx context.Context, q *dto.MediaSourceInfo, id, token
 			q.AnalyzeDurationMs = dto.P(3000)
 			begin := time.Now()
 			var p *probe.Info
-			if p, err = s.Probe(ctx, q); err == nil && len(p.Streams) > 0 {
+			in := *q
+			if short {
+				in.Path = q.EncoderPath
+			}
+			if p, err = s.Probe(ctx, &in); err == nil && len(p.Streams) > 0 {
 				m = dto.MediaSourceInfo{Bitrate: p.Bitrate, Container: p.Container, MediaStreams: p.Streams, Size: p.Size, Timestamp: p.Timestamp, Video3DFormat: p.Video3DFormat, VideoType: p.VideoType}
 				if b, e := json.Marshal(&m); e == nil && token != "" {
 					if e = config.WriteFile(file, b); e != nil {

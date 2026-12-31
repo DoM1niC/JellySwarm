@@ -495,7 +495,7 @@ export function listing(ctx, { rows, load, search, text = String, filters = [], 
     return run();
   };
   if (rows) run();
-  return { el, run: () => set(), again: run, show, query };
+  return { el, run: () => set(), again: run, show, query, matches: () => (rows ? pick() : []) };
 }
 
 // Bild mit Ersatz, wenn es keins gibt.

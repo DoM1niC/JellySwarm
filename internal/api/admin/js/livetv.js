@@ -31,8 +31,8 @@ async function tuner(t, type = t?.Type ?? 'm3u') {
       m3u && more(
         field('User-Agent', agent, 'Womit sich der Server beim Anbieter meldet. Leer: wie ein gewöhnlicher Browser.'),
         check('Zuschauer teilen sich einen Strom', share, 'Der Server holt jeden Sender nur einmal ab und verteilt ihn.'),
-        check('Zeitstempel ohne DTS zulassen', dts, 'Hilft bei Sendern, deren Zeitstempel springen.'),
-        check('Umwandeln nach fMP4 erlauben', fmp4), check('In Echtzeit einlesen', pace, 'Für Quellen, die schneller liefern, als man sieht.'), check('Endlos wiederholen', loop, 'Für Dateien, die als Sender dienen.'),
+        check('Zeitstempel ohne DTS zulassen', dts, 'Hilft bei Sendern, deren Zeitstempel springen. Kommen Bild und Ton getrennt, lässt der Server es von selbst weg.'),
+        check('Umwandeln nach fMP4 erlauben', fmp4), check('In Echtzeit einlesen', pace, 'Nur für Quellen, die schneller liefern, als man sieht, etwa Dateien. Echte Sender brauchen es nicht.'), check('Endlos wiederholen', loop, 'Für Dateien, die als Sender dienen.'),
         field('Höchste Datenrate, wenn sie sich nicht ermitteln lässt', h('span', { class: 'unit' }, rate, h('span', {}, 'Mbit/s'))))),
     actions: (close) => [button('Abbrechen', () => close()), button(t.Id ? 'Speichern' : 'Hinzufügen', async () => {
       if (!url.value.trim()) { url.focus(); throw new Error('Die Adresse fehlt.'); }

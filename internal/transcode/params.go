@@ -558,6 +558,9 @@ func (h *EncodingHelper) inputModifier(st *State) string {
 	if st.ReadNative && st.InputProtocol != dto.MediaProtocolRtsp {
 		readrate = 1
 		add("-re")
+		if h.since(6, 1) && st.segmentedLive() { // der Anfang so schnell, wie er kommt: Sonst vergehen bis zum ersten Bild die Sekunden, die das erste Stück lang ist
+			add("-readrate_initial_burst 10")
+		}
 	} else if h.o.EnableSegmentDeletion && st.VideoStream != nil && st.Type == Hls && st.copyVideo() && h.since(5, 0) {
 		// Beim Kopieren wäre ffmpeg sonst fertig, bevor Segmente gelöscht werden können
 		readrate = 10

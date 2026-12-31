@@ -113,6 +113,9 @@ func (m m3uTuner) discover(context.Context) ([]dto.TunerHostInfo, error) { retur
 // manifests sind Wiedergabelisten. Direkt weitergereicht zeigten ihre Adressen ins Leere, deshalb werden sie immer umgepackt.
 var manifests = []string{".m3u8", ".m3u", ".mpd"}
 
+// playlists sind davon die für HLS.
+var playlists = manifests[:2]
+
 func (m m3uTuner) source(t *dto.TunerHostInfo, c *Channel) dto.MediaSourceInfo {
 	q := newSource()
 	q.Id, q.Path, q.Protocol = md5(c.Path), c.Path, media.Protocol(c.Path)
