@@ -525,7 +525,11 @@ func TestRecording(t *testing.T) {
 	if long, err = s.CreateTimer(t.Context(), Timer{ProgramID: "p2"}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "erneute Aufnahme beginnt nicht", func() bool { _, ok := s.ActiveRecording(long); return ok })
+	eventually(t, "erneute Aufnahme beginnt nicht", func() bool { // eine noch leere Datei verschwände mit dem Server, und es gäbe keine zweite
+		p, _ := s.ActiveRecording(long)
+		st, err := os.Stat(p)
+		return err == nil && st.Size() > 0
+	})
 	if n := created.Load(); n != 3 {
 		t.Errorf("%d von 3 angelegten Aufnahmen gemeldet", n)
 	}
