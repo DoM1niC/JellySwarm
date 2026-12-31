@@ -15,6 +15,8 @@ mit denselben Daten jederzeit wieder übernehmen. [So geht der Wechsel.](MIGRATI
 - **Verwaltung und Statistik unter `/admin`**, siehe unten.
 - **Anzeigenamen aus LDAP und SSO:** Benutzer erscheinen mit vollem Namen (`displayName` bzw. `name`), angemeldet wird sich weiter mit dem Benutzernamen. Unter `/admin/users` lässt sich der Name ändern.
 - **Eigene Oberfläche unter `/app`** im Stil der Apple-TV-App, dazu [Apps](#clients) für Android, Android TV, Windows, macOS und Linux.
+- **Zusammen schauen (SyncPlay) übersteht Aussetzer:** Reißt bei jemandem die Verbindung ab, bleibt der Platz in der Gruppe 30 Sekunden frei. Wer später dazukommt, steigt ein, ohne dass es bei den anderen anhält (im Original hält es an). `GET /Instant/Groups`
+  nennt der eigenen Oberfläche Titel, Teilnehmer und auf wen gerade gewartet wird. Die gewohnten Clients schauen unverändert mit.
 - **PostgreSQL** statt SQLite, siehe unten.
 
 ## Clients
@@ -29,7 +31,7 @@ Alle Jellyfin-Apps funktionieren weiter. Dazu gibt es eigene, die JellySwarm gan
 | Linux | JellySwarm Desktop | AppImage [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.AppImage) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-arm64.AppImage), Debian und Ubuntu [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.deb) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-arm64.deb), Arch [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.pacman) |
 | iPhone, iPad, Apple TV, Samsung, LG, Roku … | [die Apps von Jellyfin](https://jellyfin.org/downloads/clients/) | im jeweiligen Store |
 
-Dieselben Downloads stehen in der Oberfläche unter Einstellungen → Info, das eigene Gerät zuoberst. x64 ist der gewöhnliche PC, arm64 sind Rechner mit Snapdragon oder Raspberry Pi. Hinweise zum ersten Start (Windows und
+Dieselben Downloads stehen in der Oberfläche unter Einstellungen → Info, das eigene Gerät zuoberst. Die Desktop-Apps holen beim Start selbst die neueste Fassung (`.deb` und `.pacman` fragen vorher nach dem Passwort). x64 ist der gewöhnliche PC, arm64 sind Rechner mit Snapdragon oder Raspberry Pi. Hinweise zum ersten Start (Windows und
 macOS warnen, weil die Pakete kein Zertifikat tragen) stehen in der [Anleitung des Webclients](https://git.3dns.eu/dom1nic/JellySwarm_webclient#desktop-app).
 
 ## Verwaltung und Statistik
