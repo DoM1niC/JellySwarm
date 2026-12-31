@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -579,13 +580,16 @@ func (s *Service) proxy(w http.ResponseWriter, r *http.Request, x *store.RemoteS
 	}
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	typ := contentType(res.Header.Get("Content-Type"))
+	typ, body := contentType(res.Header.Get("Content-Type")), bufio.NewReader(res.Body)
+	if b, _ := body.Peek(7); string(b) == "#EXTM3U" { // Player erkennen eine Liste daran, nicht am Typ
+		typ = "application/vnd.apple.mpegurl"
+	}
 	if res.StatusCode != http.StatusNotModified {
 		h.Set("Content-Type", typ)
 	}
 	list := strings.Contains(typ, "mpegurl")
 	if res.StatusCode/100 == 2 && r.Method != http.MethodHead && (list || strings.Contains(typ, "json")) {
-		b, err := io.ReadAll(io.LimitReader(res.Body, maxText+1))
+		b, err := io.ReadAll(io.LimitReader(body, maxText+1))
 		if err != nil || len(b) > maxText {
 			return errors.Join(errors.New("Antwort des anderen Servers unvollständig"), err)
 		}
@@ -611,7 +615,7 @@ func (s *Service) proxy(w http.ResponseWriter, r *http.Request, x *store.RemoteS
 	if r.Method == http.MethodHead {
 		return nil
 	}
-	return ignore(pump(w, res.Body, res.ContentLength < 0))
+	return ignore(pump(w, body, res.ContentLength < 0))
 }
 
 func hasKey(raw string) bool {

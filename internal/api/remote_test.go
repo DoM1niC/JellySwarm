@@ -511,8 +511,8 @@ func TestFederationAnswers(t *testing.T) {
 		h.Set("Set-Cookie", "a=b")
 		h.Set("Content-Disposition", `inline; filename="x.html"`)
 		switch p := strings.ToLower(r.URL.Path); {
-		case strings.HasSuffix(p, "/main.m3u8"):
-			h.Set("Content-Type", "application/vnd.apple.mpegurl")
+		case strings.HasSuffix(p, "/main.m3u8"), strings.HasSuffix(p, "/master.m3u8"):
+			h.Set("Content-Type", map[bool]string{true: "text/plain", false: "application/vnd.apple.mpegurl"}[strings.HasSuffix(p, "/master.m3u8")])
 			_, _ = io.WriteString(w, strings.ReplaceAll(list, "HIER", gate.URL))
 		case strings.HasSuffix(p, "/stream"), strings.HasSuffix(p, "/download"):
 			h.Set("Content-Type", "text/html")
@@ -551,10 +551,11 @@ func TestFederationAnswers(t *testing.T) {
 			t.Errorf("%s: %q", path, d)
 		}
 	}
-	st, _, got := call(t, a.h, "GET", "/Videos/"+id+"/main.m3u8?ApiKey="+admin, "", "")
 	const want = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"init.mp4?a=1&ApiKey=x9\"\n#EXTINF:3,\nhls1/0.ts?ApiKey=x9\n#EXTINF:3,\n#EXTINF:3,\n/hls1/4.ts?b=2&ApiKey=x9\n#EXT-X-ENDLIST\n"
-	if st != 200 || string(got) != want {
-		t.Errorf("Liste: %d\n%s", st, got)
+	for _, name := range []string{"main", "master"} { // auch unter falschem Typ
+		if st, h, got := call(t, a.h, "GET", "/Videos/"+id+"/"+name+".m3u8?ApiKey="+admin, "", ""); st != 200 || string(got) != want || h.Get("Content-Type") != "application/vnd.apple.mpegurl" {
+			t.Errorf("Liste %s: %d %v\n%s", name, st, h, got)
+		}
 	}
 }
 
