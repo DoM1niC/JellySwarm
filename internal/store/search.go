@@ -134,7 +134,7 @@ func (s *Store) VisibleItems(ctx context.Context, u *User, l []*Item) ([]*Item, 
 	frei := !u.Restricted()
 	r := make([]*Item, 0, len(l))
 	for _, i := range l {
-		if frei && !i.Is(dto.BaseItemKindPlaylist, dto.BaseItemKindUserView) {
+		if frei && !i.Is(dto.BaseItemKindPlaylist, dto.BaseItemKindUserView, dto.BaseItemKindLiveTvChannel, dto.BaseItemKindLiveTvProgram) {
 			r = append(r, i)
 			continue
 		}

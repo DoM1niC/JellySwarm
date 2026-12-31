@@ -155,7 +155,7 @@ func TestSystemAccess(t *testing.T) {
 		{"POST", "/System/Configuration", 401, 403, 400}, {"GET", "/ScheduledTasks", 401, 403, 200}, {"GET", "/Plugins", 401, 403, 200}, {"GET", "/Backup", 401, 403, 200},
 		{"POST", "/Backup/Restore", 401, 403, 400}, {"GET", "/Environment/Drives", 401, 403, 200}, {"POST", "/Packages/Installed/x", 401, 403, 501}, {"GET", "/Repositories", 401, 403, 200},
 		{"GET", "/Localization/Options", 401, 200, 200}, {"GET", "/Localization/Cultures", 401, 200, 200}, {"GET", "/Branding/Configuration", 200, 200, 200}, {"GET", "/Branding/Css", 200, 200, 200},
-		{"GET", "/LiveTv/Info", 401, 200, 200}, {"POST", "/LiveTv/TunerHosts", 401, 403, 501}, {"GET", "/Channels", 401, 200, 200},
+		{"GET", "/LiveTv/Info", 401, 200, 200}, {"POST", "/LiveTv/TunerHosts", 401, 403, 400}, {"GET", "/Channels", 401, 200, 200},
 		{"GET", "/web/ConfigurationPages", 401, 403, 200}, {"GET", "/web/ConfigurationPage?name=TMDb", 200, 200, 200},
 	} {
 		for tok, soll := range map[string]int{"": x.ohne, d.AccessToken: x.gast, e.tok: x.verwaltung} {
@@ -639,56 +639,6 @@ func TestCleanDatabaseTasks(t *testing.T) {
 	}
 	for _, k := range []string{"OptimizeDatabaseTask", "DeleteTranscodeFiles", "PluginUpdates", "RefreshGuide", "RefreshInternetChannels"} {
 		lauf(k)
-	}
-}
-
-// ── Live-TV ──
-
-func TestLiveTv(t *testing.T) {
-	t.Parallel()
-	e := systemServer(t)
-	datei := filepath.Join(e.Config.Paths.Config, "livetv.xml")
-	alt := `<?xml version="1.0" encoding="utf-8"?><LiveTvOptions><RecordingPath>/aufnahmen</RecordingPath></LiveTvOptions>`
-	if err := os.WriteFile(datei, []byte(alt), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	var i dto.LiveTvInfo
-	if e.do(200, "GET", "/LiveTv/Info", e.tok, "", &i); i.IsEnabled || len(i.Services) > 0 {
-		t.Error(i)
-	}
-	for _, p := range []string{"/LiveTv/Channels", "/LiveTv/Programs", "/LiveTv/Programs/Recommended", "/LiveTv/Recordings", "/LiveTv/Recordings/Folders", "/LiveTv/Timers", "/LiveTv/SeriesTimers", "/Channels",
-		"/Channels/Items/Latest"} {
-		if b := e.do(200, "GET", p, e.tok, ""); b != `{"Items":[],"StartIndex":0,"TotalRecordCount":0}` {
-			t.Error(p, b)
-		}
-	}
-	for _, p := range []string{"/LiveTv/Tuners/Discover", "/Channels/Features", "/LiveTv/ListingProviders/Lineups"} {
-		if b := e.do(200, "GET", p, e.tok, ""); b != "[]" {
-			t.Error(p, b)
-		}
-	}
-	var g dto.GuideInfo
-	if e.do(200, "GET", "/LiveTv/GuideInfo", e.tok, "", &g); g.EndDate.Sub(g.StartDate.Time) < 6*24*time.Hour {
-		t.Error(g)
-	}
-	id := dto.NewID().String()
-	for _, x := range []struct {
-		methode, pfad, body string
-		status              int
-	}{
-		{"GET", "/LiveTv/Channels/" + id, "", 404}, {"GET", "/LiveTv/Programs/" + id, "", 404}, {"GET", "/LiveTv/Recordings/" + id, "", 404},
-		{"GET", "/LiveTv/LiveRecordings/x/stream", "", 404}, {"GET", "/LiveTv/LiveStreamFiles/x/stream.ts", "", 404}, {"GET", "/Channels/" + id + "/Items", "", 400},
-		{"POST", "/LiveTv/TunerHosts", `{"Type":"m3u","Url":"Test Data/dummy.m3u8"}`, 501}, {"DELETE", "/LiveTv/TunerHosts?id=x", "", 501}, {"POST", "/LiveTv/ListingProviders", "{}", 501},
-		{"POST", "/LiveTv/Timers", "{}", 501}, {"DELETE", "/LiveTv/Timers/x", "", 501}, {"POST", "/LiveTv/SeriesTimers", "{}", 501}, {"DELETE", "/LiveTv/Recordings/" + id, "", 501},
-		{"POST", "/LiveTv/Tuners/x/Reset", "", 501}, {"POST", "/LiveTv/ChannelMappings", "{}", 501},
-	} {
-		if b := e.do(x.status, x.methode, x.pfad, e.tok, x.body); x.status == 501 && b != `"`+noLiveTV+`"` {
-			t.Error(x.pfad, b)
-		}
-	}
-	e.do(401, "POST", "/LiveTv/TunerHosts", "", `{"Type":"m3u"}`) // LiveTvControllerTests.AddTunerHost_Unauthorized
-	if b, _ := os.ReadFile(datei); string(b) != alt {
-		t.Error("livetv.xml verändert")
 	}
 }
 

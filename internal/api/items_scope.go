@@ -181,6 +181,13 @@ func (s *Server) allLibraries(ctx context.Context, f *store.Query) error {
 		}
 		f.TopParentIDs = append(f.TopParentIDs, t...)
 	}
+	if s.liveTvFor(f.User) {
+		v, err := s.liveView(ctx)
+		if err != nil {
+			return err
+		}
+		f.TopParentIDs = append(f.TopParentIDs, v.ID)
+	}
 	if len(f.TopParentIDs) == 0 { // ohne Bereich würde überall gesucht
 		f.TopParentIDs = []dto.ID{dto.NewID()}
 	}
@@ -225,6 +232,7 @@ func (s *Server) anyVisible(ctx context.Context, k store.Kind, bibliotheken []*s
 
 type viewOptions struct {
 	hidden bool     // auch ausgeblendete
+	local  bool     // ohne Live-TV
 	preset []string // Inhaltstypen, die eine eigene Ansicht bekommen
 }
 
@@ -291,6 +299,13 @@ func (s *Server) userViews(ctx context.Context, u *store.User, o viewOptions) ([
 	if s.Config.Server().EnableFolderView {
 		pfad := filepath.Join(s.Config.Metadata(), "views", "folders")
 		v, err := s.namedView(ctx, namedView{name: s.text("Folders"), typ: "folders", key: pfad + "_namedview_folders", path: pfad})
+		if err != nil {
+			return nil, err
+		}
+		liste = append(liste, v)
+	}
+	if !o.local && s.liveTvFor(u) {
+		v, err := s.liveView(ctx)
 		if err != nil {
 			return nil, err
 		}

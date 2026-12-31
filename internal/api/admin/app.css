@@ -310,6 +310,7 @@ tr.click:hover td { background: var(--hover); }
 .rows > li:first-child { border-top: 0; }
 .rows > li > div:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rows small { display: block; }
+.row-actions { display: flex; align-items: center; gap: .4rem; }
 
 /* Kacheln für Benutzer und Bibliotheken */
 .people { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
@@ -451,6 +452,8 @@ body:has(.login)::before { opacity: calc(var(--glow) * 2.6); -webkit-mask-image:
   .scroll { margin: 0 -1rem; padding: 0 1rem; }
 }
 @media (max-width: 640px) {
+  .rows > li:has(> .row-actions) { flex-wrap: wrap; }
+  .rows > li > .row-actions { flex-basis: 100%; justify-content: flex-end; }
   .segment button { padding: .3rem .6rem; }
   .filters select { flex: 1 1 calc(50% - .3rem); max-width: none; min-width: 0; }
   button.fold { display: inline-flex; }

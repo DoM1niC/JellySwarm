@@ -116,6 +116,23 @@ export const pages = [
       { key: 'FallbackFontPath', label: 'Ausweichschriften', help: 'Schriften für Untertitel, denen ihre eigene fehlt.', type: 'path' },
     ] },
   ] },
+  { id: 'livetv', name: 'Live-TV', sym: 'tv', sources: { livetv: config('livetv') }, note: ['Tuner und Programmquellen stehen unter ', h('a', { href: 'livetv' }, 'Live-TV'), '.'], groups: [
+    { title: 'Aufnahmen', sub: 'Die Ordner erscheinen als eigene Bibliotheken. Aufnehmen darf, wer das Recht „Aufnahmen verwalten“ hat.', fields: [
+      { key: 'RecordingPath', label: 'Aufnahmeordner', help: 'Leer: im Datenordner des Servers.', type: 'path' },
+      { key: 'MovieRecordingPath', label: 'Eigener Ordner für Filme', help: 'Leer: wie oben.', type: 'path' },
+      { key: 'SeriesRecordingPath', label: 'Eigener Ordner für Serien', help: 'Leer: wie oben.', type: 'path' },
+      bool('EnableRecordingSubfolders', 'Nach Art in Unterordner sortieren', 'Filme, Serien, Kinder, Sport und Anderes. Gilt nur für den gemeinsamen Ordner.'),
+      num('PrePaddingSeconds', 'Vorlauf', 'So viel früher beginnt eine Aufnahme. Bei einzelnen Aufnahmen lässt sich das ändern.', { factor: 60, unit: 'Min.' }),
+      num('PostPaddingSeconds', 'Nachlauf', null, { factor: 60, unit: 'Min.' }),
+      bool('SaveRecordingNFO', 'Angaben aus dem Programm als NFO-Datei speichern', 'Damit die Aufnahme in der Bibliothek Titel, Folge und Beschreibung hat.'),
+      bool('SaveRecordingImages', 'Bilder aus dem Programm dazulegen'),
+    ] },
+    { title: 'Programm', fields: [num('GuideDays', 'Programm vorhalten für', 'Leer: 7 Tage. Weiter als die Quelle reicht es nie.', { unit: 'Tage', min: 1, max: 14, nullable: true })] },
+    { title: 'Nach der Aufnahme', fields: [
+      { key: 'RecordingPostProcessor', label: 'Programm starten', help: 'Zum Beispiel eines, das Werbung herausschneidet. Es läuft mit den Rechten des Servers.', type: 'path', files: true },
+      text('RecordingPostProcessorArguments', 'Argumente', '{path} steht für die Datei.', { show: (v) => !!v('RecordingPostProcessor') }),
+    ] },
+  ] },
   { id: 'trickplay', name: 'Trickplay', sym: 'film', groups: [
     { title: 'Vorschaubilder beim Spulen', sub: 'Ob sie erzeugt werden, steht bei den Bibliotheken.', fields: [
       bool('TrickplayOptions.EnableHwAcceleration', 'Dekodieren in Hardware'), bool('TrickplayOptions.EnableHwEncoding', 'Bilder in Hardware kodieren', 'Nur mit QSV, VA-API, VideoToolbox und RKMPP.'),

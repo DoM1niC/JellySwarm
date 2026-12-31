@@ -23,7 +23,10 @@ func (c *Ctx) options() present.Options {
 
 // orderBy verbindet sortBy und sortOrder (RequestHelpers.GetOrderBy).
 func (c *Ctx) orderBy() []store.Order {
-	by, dir := Enums[dto.ItemSortBy](c, "sortBy"), Enums[dto.SortOrder](c, "sortOrder")
+	return orderOf(Enums[dto.ItemSortBy](c, "sortBy"), Enums[dto.SortOrder](c, "sortOrder"))
+}
+
+func orderOf(by []dto.ItemSortBy, dir []dto.SortOrder) []store.Order {
 	l := make([]store.Order, len(by))
 	for n, b := range by {
 		d := dto.SortOrderAscending
@@ -407,6 +410,13 @@ func (s *Server) byIDs(ctx context.Context, l *listing) ([]*store.Item, int, err
 	if err := s.hidePlaylists(ctx, &f); err != nil {
 		return nil, 0, err
 	}
+	if u := l.User; u != nil && !u.Policy.EnableLiveTvAccess {
+		f.IncludeTypes = slices.DeleteFunc(slices.Clone(f.IncludeTypes), liveKind)
+		if len(l.IncludeTypes) > 0 && len(f.IncludeTypes) == 0 {
+			return nil, 0, nil
+		}
+		f.ExcludeTypes = append(slices.Clone(f.ExcludeTypes), dto.BaseItemKindLiveTvChannel, dto.BaseItemKindLiveTvProgram)
+	}
 	ids, _, err := s.Store.QueryIDs(ctx, &f)
 	if err != nil {
 		return nil, 0, err
@@ -670,6 +680,11 @@ func (s *Server) viewItems(ctx context.Context, v *store.Item, l *listing) ([]*s
 			return nil, 0, err
 		}
 		return s.fixed(ctx, v, l, idsOf(b))
+	case "livetv":
+		if l.recursive || len(l.IncludeTypes) > 0 {
+			return s.query(ctx, v, l)
+		}
+		return suche(dto.BaseItemKindLiveTvChannel)
 	case "books":
 		return suche(dto.BaseItemKindBook, dto.BaseItemKindAudioBook)
 	case "movies", "tvshows":

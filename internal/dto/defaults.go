@@ -40,7 +40,7 @@ func (p *CreatePlaylistDto) SetDefaults() { p.IsPublic = true }
 func (p *GetProgramsDto) SetDefaults()    { p.EnableTotalRecordCount = true }
 func (r *RepositoryInfo) SetDefaults()    { r.Enabled = true }
 func (t *TunerHostInfo) SetDefaults() {
-	t.IgnoreDts, t.AllowStreamSharing, t.FallbackMaxStreamingBitrate = true, true, 30000000
+	t.IgnoreDts, t.AllowStreamSharing, t.AllowHWTranscoding, t.FallbackMaxStreamingBitrate = true, true, true, 30000000
 }
 
 func (l *ListingsProviderInfo) SetDefaults() {

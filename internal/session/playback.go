@@ -423,6 +423,16 @@ func (m *Manager) mapLive(live, sitzung, wiedergabe string) {
 	}
 }
 
+// CloseLive ist closeLive für das Ende einer Umwandlung.
+func (m *Manager) CloseLive(live, playSession string) { m.closeLive(live, playSession) }
+
+// UsesLive meldet, ob eine Wiedergabe den Live-Stream noch benutzt.
+func (m *Manager) UsesLive(live string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.live[live]) > 0
+}
+
 // closeLive gibt einen Live-Stream frei, den die Sitzung oder Wiedergabe wer benutzt hat (CloseLiveStreamIfNeeded).
 func (m *Manager) closeLive(live, wer string) {
 	m.mu.Lock()

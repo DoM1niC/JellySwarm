@@ -169,11 +169,11 @@ func (s *Server) SystemTasks() []tasks.Task {
 			p(0)
 			return s.Library.Scan(ctx, p)
 		}},
-		// Plugins, Kanäle und Live-TV gibt es hier nicht; die Aufgaben bleiben sichtbar, damit gespeicherte Auslöser gültig bleiben.
+		// Plugins und Kanäle gibt es hier nicht; die Aufgaben bleiben sichtbar, damit gespeicherte Auslöser gültig bleiben.
 		{Key: "PluginUpdates", Class: ns + "PluginUpdateTask", Triggers: trigger{tasks.Startup(), tasks.Every(tag)}, Run: leer},
 		{Key: "RefreshInternetChannels", Class: "Jellyfin.LiveTv.Channels.RefreshChannelsScheduledTask", Hidden: true, Triggers: trigger{tasks.Every(tag)}, Run: leer},
-		{Key: "RefreshGuide", Class: "Jellyfin.LiveTv.Guide.RefreshGuideScheduledTask", Hidden: true, Name: "Refresh Guide",
-			Description: "Downloads channel information from live tv services.", Category: "Live TV", Triggers: trigger{tasks.Every(tag)}, Run: leer},
+		{Key: "RefreshGuide", Class: "Jellyfin.LiveTv.Guide.RefreshGuideScheduledTask", HiddenIf: func() bool { return !s.LiveTV.Enabled() }, Name: "Refresh Guide",
+			Description: "Downloads channel information from live tv services.", Category: "Live TV", Triggers: trigger{tasks.Every(tag)}, Run: s.LiveTV.RefreshGuide},
 		{Key: "TmdbRefreshUpcomingEpisodes", Class: "MediaBrowser.Providers.Plugins.Tmdb.TV.TmdbUpcomingEpisodesTask", Category: "Library",
 			Name: "Refresh upcoming and missing episodes (TheMovieDb)",
 			Description: "Checks TheMovieDb for newly announced episodes and creates virtual entries for unaired and missing episodes, according to the TMDb plugin settings. " +

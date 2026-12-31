@@ -16,6 +16,9 @@ func (y *system) setConfiguration(c *Ctx) error { return y.saveBody(c, "system")
 
 func (y *system) namedConfiguration(c *Ctx) error {
 	v, err := y.Config.Get(c.Str("key"))
+	if t, ok := v.(*dto.LiveTvOptions); ok && !c.IsAdmin() {
+		v = withoutSecrets(t)
+	}
 	if errors.Is(err, config.ErrUnknown) {
 		return ErrNotFound
 	}

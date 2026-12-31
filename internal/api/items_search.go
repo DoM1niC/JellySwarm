@@ -137,7 +137,7 @@ func (s *Server) getSearchHints(c *Ctx) error {
 }
 
 func (s *Server) searchHint(ctx context.Context, i *store.Item, d *dto.BaseItemDto) (dto.SearchHint, error) {
-	h := dto.SearchHint{Name: i.Name, IndexNumber: i.IndexNumber, ParentIndexNumber: i.ParentIndexNumber, Id: i.ID, ItemId: i.ID, Type: i.Kind, MediaType: i.MediaType, RunTimeTicks: i.RunTimeTicks,
+	h := dto.SearchHint{Name: i.Name, IndexNumber: i.IndexNumber, ParentIndexNumber: i.ParentIndexNumber, Id: i.ID, ItemId: i.ID, Type: d.Type, MediaType: i.MediaType, RunTimeTicks: i.RunTimeTicks,
 		ProductionYear: i.ProductionYear, ChannelId: &i.ChannelID}
 	if h.MediaType == "" {
 		h.MediaType = dto.MediaTypeUnknown

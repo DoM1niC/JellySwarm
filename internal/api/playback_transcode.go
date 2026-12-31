@@ -51,6 +51,19 @@ func BuildTranscode(ctx context.Context, d *Deps, ffmpeg string) error {
 	if d.Sessions != nil {
 		t.Report = d.Sessions.ReportTranscoding
 	}
+	if d.LiveTV != nil {
+		t.OpenLive = func(ctx context.Context, src *transcode.Source) (*transcode.Source, error) {
+			l, err := s.LiveTV.OpenStream(ctx, src.Info.OpenToken)
+			if err != nil {
+				return nil, streamError(asLiveError(err))
+			}
+			return liveSource(l, src.Video), nil
+		}
+		t.CloseLive = func(live, _ string) { d.LiveTV.CloseStream(live) }
+		if d.Sessions != nil {
+			t.CloseLive = d.Sessions.CloseLive
+		}
+	}
 	if d.Transcode, err = transcode.New(t); err != nil {
 		return err
 	}
@@ -87,10 +100,15 @@ func streamError(err error) error {
 
 // streamSource sucht die Quelle eines Streams und prüft, ob der Anfragende Titel und Fassung sehen darf.
 func (s *Server) streamSource(ctx context.Context, id dto.ID, mediaSourceID, liveStreamID string) (*transcode.Source, error) {
+	v := viewerOf(ctx)
+	u := v.user
 	if liveStreamID != "" {
-		return nil, transcode.ErrNotFound // ohne Tuner ist nie einer offen
+		l, i, err := s.liveStream(ctx, liveStreamID, u)
+		if err != nil {
+			return nil, streamError(err)
+		}
+		return liveSource(l, i.MediaType == dto.MediaTypeVideo), nil
 	}
-	u := viewerOf(ctx).user
 	i, err := s.Item(ctx, id, u)
 	if err != nil {
 		return nil, streamError(err)
@@ -98,7 +116,18 @@ func (s *Server) streamSource(ctx context.Context, id dto.ID, mediaSourceID, liv
 	if !media.Playable(i) {
 		return nil, transcode.ErrBadRequest
 	}
-	l, err := s.Media.LocalSources(ctx, i, u)
+	var l []dto.MediaSourceInfo
+	if !s.live(i) {
+		l, err = s.Media.LocalSources(ctx, i, u)
+	} else if i.Kind != dto.BaseItemKindLiveTvChannel {
+		if l, err = s.channelSources(ctx, i); err == nil && len(l) == 1 {
+			return &transcode.Source{Info: l[0], Video: true, Open: follow(i.Path, func() bool { return s.live(i) })}, nil
+		}
+	} else if v.c == nil || u == nil && !v.c.Auth.IsAPIKey {
+		return nil, transcode.ErrNotFound // einen Tuner belegt nur, wer angemeldet ist
+	} else {
+		l, err = s.channelSources(ctx, i)
+	}
 	if err != nil {
 		return nil, err
 	}
