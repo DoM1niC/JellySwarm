@@ -135,7 +135,15 @@ func TestSessionRoutesAreRegistered(t *testing.T) {
 func TestSocketNeedsToken(t *testing.T) {
 	t.Parallel()
 	e := sitzungen(t)
-	for _, tok := range []string{"", "falsch"} {
+	d, err := e.Store.DeviceByToken(t.Context(), e.tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, _, err := e.newTicket(t.Context(), dto.MustID(filmMatrix), d.UserID, Identity{Row: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{"", "falsch", card} { // auch Karten öffnen keine Verbindung
 		ws, a, err := websocket.Dial(t.Context(), strings.Replace(e.h.URL, "http", "ws", 1)+"/socket?ApiKey="+tok, nil)
 		if err == nil {
 			ws.CloseNow()

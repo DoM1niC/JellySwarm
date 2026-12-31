@@ -122,7 +122,8 @@ Vorlagen in [`deploy/beispiele`](deploy/beispiele):
 | `jellyswarm.service` | eigener systemd-Dienst ohne dieses Paket |
 
 Hinter Caddy oder nginx gehört dessen Adresse unter `/admin/settings/network` in „Bekannte Proxys“ (danach neu starten). Sonst hält der Server alle Zugriffe für solche des Proxys, und
-Regeln für Heimnetz und Internet greifen falsch. Caddyfile und nginx.conf zeigen auch, wie `/admin` nur aus dem Heimnetz erreichbar ist.
+Regeln für Heimnetz und Internet greifen falsch; im Protokoll steht dann ein Hinweis. Adressen aus dem Internet weist der Server nach 20 falschen Anmeldungen für höchstens
+fünf Minuten ab. Caddyfile und nginx.conf zeigen auch, wie `/admin` nur aus dem Heimnetz erreichbar ist.
 
 ## Starten
 Wie das Original: gleiche Schalter (`--datadir`, `--configdir` …) und Umgebungsvariablen (`JELLYFIN_DATA_DIR` …). Jede davon gilt auch mit

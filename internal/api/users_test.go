@@ -371,9 +371,27 @@ func TestUserPassword(t *testing.T) {
 	e.do(403, "POST", "/Users"+fremd, a, `{"Name":"x"}`)
 	e.do(404, "POST", "/Users/Password?userId="+dto.NewID().String(), e.admin, `{"NewPw":"neu"}`)
 	e.do(400, "POST", "/Users/Password?userId="+dto.EmptyID.String(), a, `{"CurrentPw":"alt","NewPw":"neu"}`)
+	card := func(tok string) string {
+		d, err := e.Store.DeviceByToken(t.Context(), tok)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _, err := e.newTicket(t.Context(), dto.NewID(), u.Id, Identity{Row: d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	mine, other := card(a), card(b)
 	e.do(204, "POST", "/Users/Password", a, `{"CurrentPw":"alt","NewPw":"neu"}`)
 	e.do(200, "GET", "/Users/Me", a, "") // die eigene Sitzung bleibt, die anderen enden
 	e.do(401, "GET", "/Users/Me", b, "")
+	if x, err := e.openTicket(t.Context(), mine); err != nil || x == nil {
+		t.Error("Karte der eigenen Sitzung ungültig", err)
+	}
+	if x, err := e.openTicket(t.Context(), other); err != nil || x != nil {
+		t.Error("Karte überlebt ihren Zugang", err)
+	}
 	e.login(401, "nutzer", "alt", "b")
 	e.login(200, "nutzer", "neu", "b")
 	if ev := e.ev.take(); ev != "kennwort:nutzer login:nutzer:true:false login:nutzer:true:true" {
