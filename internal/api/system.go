@@ -55,7 +55,7 @@ func (s *Server) registerSystem() {
 		s.on(op, h)
 	}
 	y.registerPlugins()
-	y.registerLiveTV()
+	s.registerLiveTV()
 	y.registerBackup()
 }
 

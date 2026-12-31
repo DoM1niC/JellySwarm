@@ -80,8 +80,8 @@ func (s *Server) answerPlaybackInfo(c *Ctx, in dto.PlaybackInfoDto, userID dto.I
 		}
 		return c.JSON(a)
 	}
-	if strings.TrimSpace(in.LiveStreamId) != "" {
-		return ErrNotFound // Tuner gibt es nicht, also auch keine offenen Live-Streams; aus demselben Grund entfällt AutoOpenLiveStream
+	if in.LiveStreamId = strings.TrimSpace(in.LiveStreamId); in.LiveStreamId != "" || i.Kind == dto.BaseItemKindLiveTvChannel {
+		return s.livePlaybackInfo(c, i, u, &in)
 	}
 	l, err := s.playbackSources(c.R.Context(), i, u, in.MediaSourceId)
 	if err != nil {
@@ -111,6 +111,16 @@ func (s *Server) answerPlaybackInfo(c *Ctx, in dto.PlaybackInfoDto, userID dto.I
 func (s *Server) playbackSources(ctx context.Context, i *store.Item, u *store.User, mediaSourceID string) ([]media.PlaybackSource, error) {
 	if !media.Playable(i) {
 		return nil, Bad("")
+	}
+	if i.Kind == dto.BaseItemKindLiveTvChannel { // nur für /Audio/…/universal; PlaybackInfo hat dafür livePlaybackInfo
+		q, err := s.channelSources(ctx, i)
+		for n := range q {
+			q[n].SupportsDirectPlay = false // die Adresse des Tuners bekommt kein Client
+		}
+		if err != nil {
+			return nil, err
+		}
+		return s.Media.Prepare(ctx, i, u, q)
 	}
 	l, err := s.Media.PlaybackSources(ctx, i, u)
 	if err != nil {
@@ -215,23 +225,6 @@ func (s *Server) universalAudio(ctx context.Context, _ *http.Request, id dto.ID,
 	best := &out[0]
 	best.Container = stream.NormalizeContainer(best.Container, q.Profile, dto.DlnaProfileTypeVideo, nil)
 	return &transcode.AudioDecision{Source: best, PlaySessionID: r.PlaySessionID, Reasons: reasons[best.Id]}, nil
-}
-
-// openLiveStream: Kennungen zum Öffnen vergeben nur Tuner und Plugins, die es hier nicht gibt.
-func (s *Server) openLiveStream(c *Ctx) error {
-	var in dto.OpenLiveStreamDto
-	if err := c.BodyOptional(&in); err != nil {
-		return err
-	}
-	if c.Str("openToken") == "" && in.OpenToken == "" {
-		return Bad("")
-	}
-	return ErrNotFound
-}
-
-func (s *Server) closeLiveStream(c *Ctx) error {
-	c.Need("liveStreamId")
-	return c.NoContent()
 }
 
 const maxBitrateTest = 100_000_000

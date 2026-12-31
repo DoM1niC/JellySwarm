@@ -42,6 +42,7 @@ type batch struct {
 	lyrics   map[dto.ID]bool
 	albums   map[string]dto.ID           // Musikvideos: Album nach Namen
 	current  map[dto.ID]*dto.BaseItemDto // Sender: was gerade läuft
+	planned  func(program, series string) (timer, status, seriesTimer string)
 }
 
 // Bilder und Anbieter-Kennungen reichen für verwandte Einträge.

@@ -109,27 +109,29 @@ func (s *Service) RecordingPaths() (l []string) {
 	return l
 }
 
-// ProgramTimer nennt, was zu einer Sendung geplant ist (AddRecordingInfo).
-func (s *Service) ProgramTimer(program, series string) (timer, status, seriesTimer string) {
-	l := s.Timers()
-	if n := programIndex(l, program); n >= 0 {
-		t := &l[n]
-		if t.Status != dto.RecordingStatusCancelled && t.Status != dto.RecordingStatusError {
-			timer, status = TimerID(t.ID), string(t.Status)
+// Planned ist AddRecordingInfo: was jetzt zu Sendungen geplant ist.
+func (s *Service) Planned() func(program, series string) (timer, status, seriesTimer string) {
+	single, series := map[string]*Timer{}, map[string]string{}
+	for _, t := range slices.Backward(s.Timers()) { // die erste gilt
+		single[strings.ToLower(t.ProgramID)] = &t
+	}
+	for _, t := range slices.Backward(s.SeriesTimers()) {
+		series[strings.ToLower(t.SeriesID)] = TimerID(t.ID)
+	}
+	return func(program, show string) (timer, status, seriesTimer string) {
+		if t := single[strings.ToLower(program)]; t != nil && !blank(program) {
+			if t.Status != dto.RecordingStatusCancelled && t.Status != dto.RecordingStatusError {
+				timer, status = TimerID(t.ID), string(t.Status)
+			}
+			if !blank(t.SeriesTimerID) {
+				return timer, status, TimerID(t.SeriesTimerID)
+			}
 		}
-		if !blank(t.SeriesTimerID) {
-			seriesTimer = TimerID(t.SeriesTimerID)
+		if !blank(show) {
+			seriesTimer = series[strings.ToLower(show)]
 		}
 		return timer, status, seriesTimer
 	}
-	if !blank(series) {
-		for _, t := range s.SeriesTimers() {
-			if strings.EqualFold(t.SeriesID, series) {
-				return "", "", TimerID(t.ID)
-			}
-		}
-	}
-	return "", "", ""
 }
 
 // fire startet eine fällige Aufnahme (OnTimerManagerTimerFired).

@@ -20,6 +20,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/images"
 	"git.3dns.eu/3DNS/instant-server/internal/library"
+	"git.3dns.eu/3DNS/instant-server/internal/livetv"
 	"git.3dns.eu/3DNS/instant-server/internal/media"
 	"git.3dns.eu/3DNS/instant-server/internal/metadata/online"
 	"git.3dns.eu/3DNS/instant-server/internal/network"
@@ -57,6 +58,7 @@ type Deps struct {
 	Online       *online.Set
 	Transcode    *transcode.Service
 	Images       *images.Processor
+	LiveTV       *livetv.Service
 	Remote       *remote.Service
 	Stats        *stats.Service
 	Log          *slog.Logger
@@ -94,6 +96,9 @@ func New(d Deps) (*Server, error) {
 			err := s.allLibraries(ctx, f)
 			return f.TopParentIDs, err
 		}
+	}
+	if s.LiveTV == nil { // ohne Tuner gibt es nur leere Antworten
+		s.LiveTV = livetv.New(livetv.Deps{Config: d.Config, Store: d.Store, Bus: d.Bus, Log: d.Log, Version: Version, View: s.liveView})
 	}
 	s.register()
 	s.extra = s.web()

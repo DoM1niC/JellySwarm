@@ -30,7 +30,7 @@ func (s *Server) getUserViews(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	l, err := s.userViews(c.R.Context(), u, viewOptions{hidden: c.BoolOr("includeHidden", false), preset: c.List("presetViews")})
+	l, err := s.userViews(c.R.Context(), u, viewOptions{hidden: c.BoolOr("includeHidden", false), local: !c.BoolOr("includeExternalContent", true), preset: c.List("presetViews")})
 	if err != nil {
 		return err
 	}

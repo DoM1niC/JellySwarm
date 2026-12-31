@@ -10,8 +10,9 @@ import (
 
 // LiveTV sagt, was zu einer Sendung oder Datei aufgenommen wird.
 type LiveTV interface {
-	// ProgramTimer nennt Kennung und Stand der geplanten Aufnahme einer Sendung und die der Serienaufnahme, jeweils leer, wenn es keine gibt.
-	ProgramTimer(program, series string) (timer, status, seriesTimer string)
+	// Planned liefert eine Auskunft über den jetzigen Stand der Planung: Kennung und Stand der Aufnahme einer Sendung und die Kennung der
+	// Serienaufnahme, jeweils leer, wenn es keine gibt.
+	Planned() func(program, series string) (timer, status, seriesTimer string)
 	// Recording ist die Aufnahme, die gerade in diese Datei schreibt; nil, wenn dort keine läuft.
 	Recording(path string) *Recording
 }
@@ -92,7 +93,10 @@ func (b *batch) program(d *dto.BaseItemDto, i *store.Item) error {
 		}
 	}
 	if b.p.LiveTV != nil {
-		d.TimerId, d.Status, d.SeriesTimerId = b.p.LiveTV.ProgramTimer(i.ExternalID, i.ExternalSeriesID)
+		if b.planned == nil {
+			b.planned = b.p.LiveTV.Planned()
+		}
+		d.TimerId, d.Status, d.SeriesTimerId = b.planned(i.ExternalID, i.ExternalSeriesID)
 	}
 	return nil
 }
@@ -109,6 +113,9 @@ func (b *batch) recording(d *dto.BaseItemDto, i *store.Item) error {
 	d.Type, d.RunTimeTicks = dto.BaseItemKindRecording, nil
 	if b.o.has(dto.ItemFieldsCanDownload) {
 		d.CanDownload = dto.P(false)
+	}
+	if b.o.has(dto.ItemFieldsCanDelete) {
+		d.CanDelete = dto.P(false)
 	}
 	if d.SeriesName != "" {
 		d.Name = d.SeriesName

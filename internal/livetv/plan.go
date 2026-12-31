@@ -213,7 +213,7 @@ func (s *Service) CreateSeriesTimer(ctx context.Context, t SeriesTimer) (string,
 	}); err != nil {
 		return "", err
 	}
-	s.notify("SeriesTimerCreated", t.ID, t.ProgramID)
+	s.notify("SeriesTimerCreated", TimerID(t.ID), t.ProgramID)
 	return t.ID, s.planSeries(ctx, &t, true, false)
 }
 
@@ -260,7 +260,7 @@ func (s *Service) CancelSeriesTimer(id string) error {
 		return l, gone
 	})
 	if gone {
-		s.notify("SeriesTimerCancelled", id, "")
+		s.notify("SeriesTimerCancelled", TimerID(id), "")
 	}
 	return err
 }

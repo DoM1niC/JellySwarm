@@ -38,6 +38,10 @@ func (s *Store) Visible(ctx context.Context, u *User, i *Item) (bool, error) {
 	if i.Kind == dto.BaseItemKindUserView && !i.Data.UserId.IsEmpty() && i.Data.UserId != u.ID {
 		return false, nil
 	}
+	// Sender, Sendungen und ihr Ordner gehören zum Recht auf Live-TV. Das Original gibt sie nach ihrer Kennung jedem heraus.
+	if !u.Policy.EnableLiveTvAccess && (i.Is(dto.BaseItemKindLiveTvChannel, dto.BaseItemKindLiveTvProgram) || i.Kind == dto.BaseItemKindUserView && i.Data.ViewType == "livetv") {
+		return false, nil
+	}
 	if !u.Restricted() || i.Is(dto.BaseItemKindUserRootFolder, dto.BaseItemKindUserView) {
 		return true, nil
 	}

@@ -25,12 +25,16 @@ import (
 // Kennungen enthalten den Namen der Klasse, die im Original zuständig ist.
 var (
 	providerPrefix = md5("Jellyfin.LiveTv.LiveTvMediaSourceProvider") + "_"
-	servicePrefix  = md5("Jellyfin.LiveTv.DefaultLiveTvService") + "_"
+	servicePrefix  = ServiceID + "_"
 )
+
+// ServiceID ist die Kennung des einzigen Dienstes.
+var ServiceID = md5("Jellyfin.LiveTv.DefaultLiveTvService")
 
 const (
 	sharedIdle = time.Minute      // so lange bleibt ein geteilter Strom ohne Leser offen
 	directIdle = 10 * time.Minute // so lange eine Quelle, die ffmpeg selbst abruft und von der hier niemand mehr spricht
+	leaveTime  = 3 * time.Second  // so lange haben Leser nach der letzten Abmeldung, um zu gehen
 	openTime   = time.Minute
 )
 
@@ -201,6 +205,9 @@ func (s *Service) openStream(ctx context.Context, i *store.Item, source string) 
 
 func (s *Service) openOn(ctx context.Context, x tunedChannel, i *store.Item, source string) (*LiveStream, error) {
 	free, err := s.reserve(x.tuner)
+	if errors.Is(err, ErrBusy) && s.evict(x.tuner.Id) {
+		free, err = s.reserve(x.tuner)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -362,25 +369,53 @@ func (s *Service) SharedStream(id string) *LiveStream {
 	return nil
 }
 
-// CloseStream meldet einen Zuschauer ab. Mit dem letzten wird der Tuner frei.
+// CloseStream meldet einen Zuschauer ab. Mit dem letzten wird der Tuner frei. Liest dann noch jemand, hat sich ein anderer doppelt abgemeldet
+// (Wiedergabe beendet und Strom geschlossen); der Strom bleibt, bis der Leser geht oder ein anderer Sender den Tuner braucht.
 func (s *Service) CloseStream(id string) {
 	s.streams.mu.Lock()
+	defer s.streams.mu.Unlock()
 	l := s.streams.open[id]
-	if l != nil {
-		if l.users--; l.users > 0 {
-			s.log.Info("Ein Zuschauer weniger", "quelle", id, "zuschauer", l.users)
-			l = nil
-		} else {
+	if l == nil {
+		return
+	}
+	if l.users = max(l.users-1, 0); l.users > 0 {
+		s.log.Info("Ein Zuschauer weniger", "quelle", id, "zuschauer", l.users)
+		return
+	}
+	if l.shared != nil {
+		if reading, _ := l.shared.activity(); reading {
+			time.AfterFunc(leaveTime, func() { s.closeIdle(time.Now()) })
+			return
+		}
+	}
+	delete(s.streams.open, id)
+	s.log.Info("Sender geschlossen", "quelle", id)
+	l.end()
+}
+
+func (l *LiveStream) end() {
+	if l.shared != nil {
+		l.shared.close()
+	}
+}
+
+// evict macht einen Platz auf dem Tuner frei, den niemand mehr beansprucht. Wer umschaltet, soll nicht warten, bis der alte Strom abläuft.
+func (s *Service) evict(tuner string) bool {
+	s.streams.mu.Lock()
+	defer s.streams.mu.Unlock()
+	for id, l := range s.streams.open {
+		if l.tuner != tuner || l.shared == nil {
+			continue
+		}
+		reading, last := l.shared.activity()
+		if l.users == 0 || !reading && time.Since(last) > leaveTime && time.Since(time.Unix(0, l.used.Load())) > leaveTime && (s.InUse == nil || !s.InUse(id)) {
 			delete(s.streams.open, id)
+			s.log.Info("Sender weicht einem anderen", "quelle", id)
+			l.end()
+			return true
 		}
 	}
-	s.streams.mu.Unlock()
-	if l != nil {
-		s.log.Info("Sender geschlossen", "quelle", id)
-		if l.shared != nil {
-			l.shared.close()
-		}
-	}
+	return false
 }
 
 // watchStreams gibt Tuner frei, die niemand mehr benutzt: Ein Client kann verschwinden, ohne sich abzumelden. Das Original lässt sie belegt.
@@ -392,9 +427,7 @@ func (s *Service) watchStreams() {
 		case <-s.base.Done():
 			s.streams.mu.Lock()
 			for id, l := range s.streams.open {
-				if l.shared != nil {
-					l.shared.close()
-				}
+				l.end()
 				delete(s.streams.open, id)
 			}
 			s.streams.mu.Unlock()
@@ -406,14 +439,19 @@ func (s *Service) watchStreams() {
 }
 
 func (s *Service) closeIdle(now time.Time) {
+	type candidate struct {
+		*LiveStream
+		used  int64
+		users int
+	}
 	s.streams.mu.Lock()
-	var l []*LiveStream
+	var l []candidate
 	for _, x := range s.streams.open {
-		l = append(l, x)
+		l = append(l, candidate{x, x.used.Load(), x.users})
 	}
 	s.streams.mu.Unlock()
 	for _, x := range l {
-		used, limit := time.Unix(0, x.used.Load()), directIdle
+		used, limit := time.Unix(0, x.used), directIdle
 		if x.shared != nil {
 			reading, last := x.shared.activity()
 			if reading {
@@ -424,20 +462,15 @@ func (s *Service) closeIdle(now time.Time) {
 				used = last
 			}
 		}
-		if now.Sub(used) < limit || s.InUse != nil && s.InUse(x.ID) {
+		if x.users > 0 && (now.Sub(used) < limit || s.InUse != nil && s.InUse(x.ID)) {
 			continue
 		}
 		s.streams.mu.Lock()
-		same := s.streams.open[x.ID] == x
-		if same {
+		if s.streams.open[x.ID] == x.LiveStream && x.LiveStream.used.Load() == x.used { // sonst kam gerade jemand dazu
 			delete(s.streams.open, x.ID)
+			s.log.Info("Sender freigegeben, weil ihn niemand mehr abruft", "quelle", x.ID)
+			x.end()
 		}
 		s.streams.mu.Unlock()
-		if same {
-			s.log.Info("Sender freigegeben, weil ihn niemand mehr abruft", "quelle", x.ID)
-			if x.shared != nil {
-				x.shared.close()
-			}
-		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"git.3dns.eu/3DNS/instant-server/internal/config"
+	"git.3dns.eu/3DNS/instant-server/internal/livetv"
 )
 
 // Error ist eine Antwort mit Fehlerstatus. Text geht an den Client und darf keine internen Angaben enthalten.
@@ -51,6 +52,8 @@ func asError(err error) *Error {
 		return ErrNotFound
 	case errors.Is(err, config.ErrInvalid), errors.Is(err, config.ErrUnknown):
 		return &Error{Status: http.StatusBadRequest}
+	case errors.Is(err, livetv.ErrNotFound), errors.Is(err, livetv.ErrInvalid), errors.Is(err, livetv.ErrUnsupported), errors.Is(err, livetv.ErrBusy):
+		return asLiveError(err).(*Error)
 	case errors.Is(err, context.Canceled):
 		return &Error{Status: 499}
 	}

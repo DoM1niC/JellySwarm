@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/netip"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/config"
@@ -15,6 +18,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/images"
 	"git.3dns.eu/3DNS/instant-server/internal/library"
+	"git.3dns.eu/3DNS/instant-server/internal/livetv"
 	"git.3dns.eu/3DNS/instant-server/internal/localize"
 	"git.3dns.eu/3DNS/instant-server/internal/media"
 	"git.3dns.eu/3DNS/instant-server/internal/metadata/online"
@@ -130,8 +134,34 @@ func Build(ctx context.Context, o Options) (a *App, err error) {
 		return a, err
 	}
 	a.later(d.Stats.Close)
+	port := k.Network().InternalHttpPort // ein geänderter Port gilt erst nach einem Neustart
+	d.LiveTV = livetv.New(livetv.Deps{
+		Config: k, Store: st, Bus: bus, Library: d.Library, Log: log, Version: Version, FFmpeg: ffmpeg, IsLocal: netz.IsLocal,
+		Save: func(c *dto.LiveTvOptions) error {
+			if err := k.Save("livetv", c); err != nil {
+				return err
+			}
+			log.Info("Einstellungen gespeichert", "bereich", "livetv")
+			bus.Publish(event.ConfigChanged{Key: "livetv"})
+			return nil
+		},
+		Refresh: func() {
+			if err := d.Tasks.Run("RefreshGuide"); err != nil {
+				log.Warn("Das Programm wird nicht aktualisiert", "fehler", err)
+			}
+		},
+		View: func(ctx context.Context) (*store.Item, error) { return a.liveView(ctx) },
+		Probe: func(ctx context.Context, q *dto.MediaSourceInfo) (*probe.Info, error) {
+			return pr.Probe(ctx, probe.Request{Source: q})
+		},
+		LocalURL:    func() string { return localURL(netz, port, k.Network()) },
+		FFmpegSince: func(v ...int) bool { return caps != nil && caps.Version.AtLeast(v...) },
+		InUse:       func(id string) bool { return d.Sessions.UsesLive(id) },
+	})
+	a.later(d.LiveTV.Close)
+	d.Library.FetchWhen(d.LiveTV.Pictures())
 	trakt, _ := filepath.Glob(filepath.Join(k.Program, "plugins", "Trakt_*"))
-	d.Present = &present.Service{Config: k, Store: st, Media: d.Media, Library: d.Library, ServerID: id, Log: log, Trakt: len(trakt) > 0}
+	d.Present = &present.Service{Config: k, Store: st, Media: d.Media, Library: d.Library, ServerID: id, Log: log, LiveTV: d.LiveTV, Trakt: len(trakt) > 0}
 	d.Sessions = session.New(session.Deps{
 		Config: k, Store: st, Bus: bus, ServerID: id, Log: log, Tasks: d.Tasks.List, UserDataDto: d.Present.UserData, MediaSource: d.playingSource,
 		ItemDto: func(ctx context.Context, i *store.Item) (*dto.BaseItemDto, error) {
@@ -141,6 +171,7 @@ func Build(ctx context.Context, o Options) (a *App, err error) {
 		InstantMix: func(ctx context.Context, i *store.Item, u *store.User) ([]*store.Item, error) {
 			return a.mix(ctx, i, u)
 		},
+		CloseLiveStream: d.LiveTV.CloseStream,
 	})
 	a.later(d.Sessions.Close)
 	d.SyncPlay = d.Sessions.NewSyncPlay()
@@ -168,6 +199,7 @@ func (a *App) Start(ctx context.Context) {
 	a.Tasks.Start()
 	a.Library.Watch()
 	a.Stats.Start(a.streams)
+	a.LiveTV.Start()
 	go a.discovery(ctx)
 }
 
@@ -177,6 +209,15 @@ func (a *App) Close() {
 		f()
 	}
 	a.close = nil
+}
+
+// localURL ist die Adresse, unter der ffmpeg diesen Server erreicht (GetApiUrlForLocalAccess).
+func localURL(n *network.Manager, port int, c *dto.NetworkConfiguration) string {
+	host := "127.0.0.1"
+	if l := n.Listen(); len(l) > 0 && !slices.ContainsFunc(l, func(a netip.Addr) bool { return a.IsUnspecified() || a.IsLoopback() }) {
+		host = l[0].String()
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + network.BasePath(c)
 }
 
 // playingFields sind die Felder des laufenden Titels einer Sitzung (SessionManager.GetItemInfo).
@@ -194,8 +235,15 @@ var playingFields = func() (l []dto.ItemFields) {
 	return l
 }()
 
-// playingSource sucht die Fassung, die eine Sitzung gerade abspielt.
-func (d *Deps) playingSource(ctx context.Context, i *store.Item, mediaSourceID, _ string) (*dto.MediaSourceInfo, error) {
+// playingSource sucht die Fassung oder den Live-Stream, den eine Sitzung gerade abspielt.
+func (d *Deps) playingSource(ctx context.Context, i *store.Item, mediaSourceID, liveStreamID string) (*dto.MediaSourceInfo, error) {
+	if liveStreamID != "" {
+		l := d.LiveTV.Stream(liveStreamID)
+		if l == nil {
+			return nil, nil
+		}
+		return dto.P(l.Source()), nil
+	}
 	l, err := d.Media.LocalSources(ctx, i, nil)
 	if err != nil || len(l) == 0 {
 		return nil, err

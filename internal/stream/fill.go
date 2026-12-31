@@ -203,6 +203,12 @@ func SortSources(l []dto.MediaSourceInfo, maxBitrate *int, preferred dto.ID) {
 
 const liveStreamFiles = "/livetv/livestreamfiles/"
 
+// Published meldet, ob dieser Server den Live-Stream selbst ausliefert.
+func Published(src *dto.MediaSourceInfo) bool {
+	u, err := url.Parse(src.Path)
+	return err == nil && strings.Contains(strings.ToLower(u.EscapedPath()), liveStreamFiles)
+}
+
 // PublishLiveStream ersetzt die interne Adresse eines geöffneten Live-Streams durch eine, die der Client erreicht.
 // serverURL ist die Adresse des Servers aus Sicht des Clients, baseURL der eingestellte Pfad davor (z. B. „/jellyfin“).
 func PublishLiveStream(src *dto.MediaSourceInfo, serverURL, baseURL string) {

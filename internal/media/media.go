@@ -39,8 +39,13 @@ func (m *Service) Sources(ctx context.Context, i *store.Item, u *store.User) ([]
 
 // SourcesOf ist Sources für viele Einträge auf einmal.
 func (m *Service) SourcesOf(ctx context.Context, items []*store.Item, u *store.User) (map[dto.ID][]dto.MediaSourceInfo, error) {
-	items = slices.DeleteFunc(slices.Clone(items), func(i *store.Item) bool { return !Playable(i) })
 	erg := make(map[dto.ID][]dto.MediaSourceInfo, len(items))
+	items = slices.DeleteFunc(slices.Clone(items), func(i *store.Item) bool {
+		if i.Kind == dto.BaseItemKindLiveTvChannel {
+			erg[i.ID] = []dto.MediaSourceInfo{m.channel(i, u)}
+		}
+		return i.Kind == dto.BaseItemKindLiveTvChannel || !Playable(i)
+	})
 	if len(items) == 0 {
 		return erg, nil
 	}
@@ -124,6 +129,18 @@ func (m *Service) SourcesOf(ctx context.Context, items []*store.Item, u *store.U
 		erg[i.ID] = l
 	}
 	return erg, nil
+}
+
+// channel ist der Platzhalter für einen Sender; woher er kommt, sagt erst die Wiedergabe.
+func (m *Service) channel(i *store.Item, u *store.User) dto.MediaSourceInfo {
+	var s dto.MediaSourceInfo
+	s.SetDefaults()
+	s.Id, s.Name, s.Protocol, s.Type, s.RunTimeTicks, s.IsInfiniteStream = i.ID.String(), i.Name, dto.MediaProtocolFile, dto.MediaSourceTypePlaceholder, i.RunTimeTicks, i.RunTimeTicks == nil
+	s.MediaStreams, s.MediaAttachments = []dto.MediaStream{}, []dto.MediaAttachment{}
+	if u != nil {
+		m.forUser(&s, i, u, nil, "")
+	}
+	return s
 }
 
 // originalLanguages: Folgen und Staffeln ohne eigene Angabe erben die Originalsprache der Serie.

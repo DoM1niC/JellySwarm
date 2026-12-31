@@ -26,6 +26,7 @@ type Task struct {
 	Key, Name, Description, Category string
 	Class                            string // .NET-Klassenname des Originals; daraus entsteht die Kennung
 	Hidden                           bool
+	HiddenIf                         func() bool           // wie Hidden, wenn es vom Zustand abhängt
 	Triggers                         []dto.TaskTriggerInfo // Vorgabe, solange nichts eingestellt ist
 	Run                              func(ctx context.Context, progress func(percent float64)) error
 }
@@ -299,7 +300,7 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, w *worker)
 }
 
 func (w *worker) info() dto.TaskInfo {
-	i := dto.TaskInfo{Name: w.Name, State: dto.TaskStateIdle, Id: w.id, Key: w.Key, Description: w.Description, Category: w.Category, IsHidden: w.Hidden,
+	i := dto.TaskInfo{Name: w.Name, State: dto.TaskStateIdle, Id: w.id, Key: w.Key, Description: w.Description, Category: w.Category, IsHidden: w.Hidden || w.HiddenIf != nil && w.HiddenIf(),
 		Triggers: append([]dto.TaskTriggerInfo{}, w.triggers...)}
 	if w.last != nil {
 		r := *w.last

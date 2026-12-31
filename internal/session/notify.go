@@ -38,10 +38,27 @@ func (m *Manager) subscribe() {
 		m.later(func(ctx context.Context) { m.refresh.send(ctx, e) })
 	})
 	event.On(m.Bus, m.userChanged)
+	event.On(m.Bus, func(e event.LiveTV) { m.later(func(ctx context.Context) { m.recordingChanged(ctx, e) }) })
 	event.On(m.Bus, func(e event.TaskDone) {
 		m.SendToAdmins(m.ctx, dto.SessionMessageTypeScheduledTaskEnded, e.Result)
 		m.feeds[feedTasks].ring()
 	})
+}
+
+// recordingChanged meldet geplante und abgesagte Aufnahmen allen, die Live-TV sehen dürfen (RecordingNotifier).
+func (m *Manager) recordingChanged(ctx context.Context, e event.LiveTV) {
+	l, err := m.Store.Users(ctx)
+	if err != nil {
+		m.Log.Warn("Änderung an den Aufnahmen nicht gemeldet", "fehler", err)
+		return
+	}
+	var ids []dto.ID
+	for _, u := range l {
+		if u.Policy.EnableLiveTvAccess {
+			ids = append(ids, u.ID)
+		}
+	}
+	m.SendToUsers(ctx, ids, dto.SessionMessageType(e.Kind), dto.TimerEventInfo{Id: e.Timer, ProgramId: e.Program})
 }
 
 func (m *Manager) userChanged(e event.UserChanged) {

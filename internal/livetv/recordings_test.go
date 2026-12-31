@@ -214,17 +214,21 @@ func TestStreams(t *testing.T) {
 	if s.Stream(a.ID) == nil {
 		t.Fatal("der Strom endet, obwohl noch jemand zuschaut")
 	}
-	s.CloseStream(a.ID)
-	if _, err := io.Copy(io.Discard, r); err != nil {
+	s.CloseStream(a.ID) // doppelt abgemeldet: Der andere Zuschauer merkt davon nichts
+	if _, err := io.CopyN(io.Discard, r, 188*100); err != nil {
+		t.Errorf("der Strom endet, obwohl noch jemand liest: %v", err)
+	}
+	old := a.ID
+	if a, err = open(1); err != nil {
+		t.Fatalf("der Tuner bleibt belegt: %v", err)
+	}
+	if _, err := io.Copy(io.Discard, r); err != nil || s.Stream(old) != nil {
 		t.Errorf("Leser nach dem Ende: %v", err)
 	}
 	r.Close()
-	eventually(t, "Tuner nicht frei", func() bool { return x.open.Load() == 0 })
-	if l, _ := filepath.Glob(filepath.Join(s.Config.Transcodes(), "*.ts")); len(l) > 0 {
+	eventually(t, "Tuner nicht frei", func() bool { return x.open.Load() == 1 })
+	if l, _ := filepath.Glob(filepath.Join(s.Config.Transcodes(), "*.ts")); len(l) != 1 {
 		t.Errorf("Datei bleibt liegen: %v", l)
-	}
-	if a, err = open(1); err != nil {
-		t.Fatalf("der Tuner bleibt belegt: %v", err)
 	}
 	// Wer verschwindet, ohne sich abzumelden, gibt den Tuner trotzdem frei.
 	s.closeIdle(time.Now().Add(sharedIdle / 2))
@@ -291,10 +295,10 @@ func TestSeriesTimer(t *testing.T) {
 	if got := state(); got != "a1=New a2=Cancelled a3=New a4=Cancelled" {
 		t.Fatal(got)
 	}
-	if x, _, series := s.ProgramTimer("a1", first.ExternalSeriesID); x == "" || series != TimerID(id) {
+	if x, _, series := s.Planned()("a1", first.ExternalSeriesID); x == "" || series != TimerID(id) {
 		t.Errorf("Sendung nennt ihre Aufnahme nicht: %q, %q", x, series)
 	}
-	if x, _, series := s.ProgramTimer("b1", first.ExternalSeriesID); x != "" || series != TimerID(id) {
+	if x, _, series := s.Planned()("b1", first.ExternalSeriesID); x != "" || series != TimerID(id) {
 		t.Errorf("Sendung nennt ihre Serienaufnahme nicht: %q, %q", x, series)
 	}
 	// Eine von Hand abgesagte Folge bleibt abgesagt, auch wenn das Programm neu eingelesen wird.

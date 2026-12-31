@@ -24,7 +24,11 @@ func (m *Service) PlaybackSources(ctx context.Context, i *store.Item, u *store.U
 	if err != nil {
 		return nil, err
 	}
-	l = sortPlayback(l)
+	return m.Prepare(ctx, i, u, sortPlayback(l))
+}
+
+// Prepare wählt für u die Spuren und trägt ein, was er darf; auch für Quellen, die nicht aus der Bibliothek stammen.
+func (m *Service) Prepare(ctx context.Context, i *store.Item, u *store.User, l []dto.MediaSourceInfo) ([]PlaybackSource, error) {
 	r := make([]PlaybackSource, len(l))
 	for n := range l {
 		r[n].MediaSourceInfo = l[n]
@@ -36,8 +40,10 @@ func (m *Service) PlaybackSources(ctx context.Context, i *store.Item, u *store.U
 	if err != nil {
 		return nil, err
 	}
+	may := stream.UserPolicy{AllowAudioTranscoding: u.Policy.EnableAudioPlaybackTranscoding, AllowVideoTranscoding: u.Policy.EnableVideoPlaybackTranscoding, AllowRemuxing: u.Policy.EnablePlaybackRemuxing}
 	for n := range r { // Sources hat schon gewählt, gibt aber nicht weiter, weshalb
 		r[n].AudioIndexSource = stream.SetDefaultStreams(&r[n].MediaSourceInfo, i.MediaType, p)
+		may.Apply(&r[n].MediaSourceInfo, i.MediaType)
 	}
 	return r, nil
 }
