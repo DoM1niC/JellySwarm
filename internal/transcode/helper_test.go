@@ -155,6 +155,12 @@ func TestAudioBitStream(t *testing.T) {
 		{Hls, "libx264", "copy", "aac", "ts", seek, "5.0", "ts", "ts", noise},
 		{Hls, "libx264", "copy", "aac", "ts", seek, "5.0", "mp4", "mkv", noise},
 		{Hls, "libx264", "copy", "ac3", "ts", seek, "5.0", "mp4", "ts", noise},
+		// Vorlauf vor Null nur bei neu kodiertem Ton in fMP4 von Anfang an
+		{Hls, "libx264", "aac", "ac3", "mkv", 0, "5.0", "mp4", "mkv", ` -bsf:a noise=drop='lt(pts\,0)'`},
+		{Hls, "copy", "aac", "aac", "ts", 0, "5.0", "mp4", "ts", ` -bsf:a noise=drop='lt(pts\,0)',aac_adtstoasc`},
+		{Hls, "libx264", "aac", "ac3", "mkv", 0, "5.0", "ts", "mkv", ""},
+		{Hls, "libx264", "aac", "ac3", "mkv", seek, "5.0", "mp4", "mkv", ""},
+		{Hls, "libx264", "aac", "ac3", "mkv", 0, "4.4.6", "mp4", "mkv", ""},
 	} {
 		r := NewRequest()
 		r.StartTimeTicks = &c.start

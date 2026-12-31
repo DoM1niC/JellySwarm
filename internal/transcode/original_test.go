@@ -300,6 +300,7 @@ func TestOriginal(t *testing.T) {
 			if strings.Contains(dir, "universal") { // die Wiedergabe-ID im Dateinamen ist dort Zufall
 				got, wants = outputRE.ReplaceAllString(got, "x"), outputRE.ReplaceAllString(wants, "x")
 			}
+			got = strings.ReplaceAll(got, ` -bsf:a noise=drop='lt(pts\,0)'`, "") // bewusst anders, siehe audioBitStreamArgs
 			if !slices.Equal(SplitArgs(got), SplitArgs(wants)) {
 				t.Error(diff(got, wants))
 			}

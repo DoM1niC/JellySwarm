@@ -113,8 +113,13 @@ func (h *EncodingHelper) audioBitStreamArgs(st *State, segmentContainer, sourceC
 		h.since(5, 0) && st.startTicks() > 0 {
 		f = append(f, fmt.Sprintf(`noise=drop='lt(pts*tb\,%.3f)'`, seconds(st.startTicks())))
 	}
-	if eq(strings.TrimLeft(segmentExt(segmentContainer), "."), "mp4") && eqAny(sourceContainer, "ts", "aac", "hls") &&
-		isAAC(st.AudioStream) {
+	mp4 := eq(strings.TrimLeft(segmentExt(segmentContainer), "."), "mp4")
+	// Abweichend vom Original: Der Vorlauf neu kodierten Tons liegt vor Null und stünde mit frag_discont als negative
+	// Startzeit im ersten Teilstück. ExoPlayer (Android) bricht daran ab; ohne diese Pakete ändert sich sonst nichts.
+	if st.Type == Hls && st.IsVideoRequest && mp4 && !st.copyAudio() && h.since(5, 0) && st.startTicks() == 0 {
+		f = append(f, `noise=drop='lt(pts\,0)'`)
+	}
+	if mp4 && eqAny(sourceContainer, "ts", "aac", "hls") && isAAC(st.AudioStream) {
 		f = append(f, "aac_adtstoasc")
 	}
 	if len(f) == 0 {

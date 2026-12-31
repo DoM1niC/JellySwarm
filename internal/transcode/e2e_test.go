@@ -325,7 +325,18 @@ func TestE2EFmp4(t *testing.T) {
 		}
 		init := e.get(base + string(m[1]))
 		for _, i := range []int{0, 1, len(segs) - 3} {
-			p := e.probe(append(bytes.Clone(init), e.get(segs[i])...))
+			seg := e.get(segs[i])
+			// ExoPlayer lehnt negative Startzeiten ab
+			for at := seg; ; {
+				n := bytes.Index(at, []byte("tfdt"))
+				if n < 0 {
+					break
+				}
+				if at = at[n+4:]; at[0] == 1 && at[4] >= 0x80 {
+					t.Errorf("%s %d: negative Startzeit", name, i)
+				}
+			}
+			p := e.probe(append(bytes.Clone(init), seg...))
 			if len(p.Streams) != 2 || p.Streams[0].Codec != c.codecs[0] || p.Streams[1].Codec != c.codecs[1] {
 				t.Errorf("%s %d: %+v", name, i, p)
 			}
