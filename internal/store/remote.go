@@ -127,6 +127,40 @@ func (s *Store) RemoteLink(ctx context.Context, item dto.ID) (*RemoteLink, error
 	return &l[0], nil
 }
 
+// FixRemoteKeys berichtigt Schlüssel von Serien und Staffeln eines Servers. Frühere Fassungen haben sie beim Laden eines Bildes verstellt,
+// danach waren Staffeln und Folgen nicht mehr zu finden.
+func (s *Store) FixRemoteKeys(ctx context.Context, server dto.ID) error {
+	var l []*Item
+	err := s.each(ctx, `SELECT "Id", "Type", "PresentationUniqueKey", "SeriesId", "IndexNumber" FROM "BaseItems" WHERE "ExternalServiceId" = ? AND "Type" IN (?, ?)`,
+		[]any{remoteService + server.String(), TypeName(dto.BaseItemKindSeries), TypeName(dto.BaseItemKindSeason)}, func(r *sql.Rows) error {
+			i, kind, key, n := &Item{}, "", sql.NullString{}, sql.NullInt64{}
+			if err := r.Scan(&i.ID, &kind, &key, &i.SeriesID, &n); err != nil {
+				return err
+			}
+			i.Kind = dto.BaseItemKindSeries
+			if kind != TypeName(i.Kind) {
+				i.Kind = dto.BaseItemKindSeason
+			}
+			if n.Valid {
+				i.IndexNumber = dto.P(int(n.Int64))
+			}
+			var series *Item
+			if !i.SeriesID.IsEmpty() {
+				series = &Item{PresentationUniqueKey: i.SeriesID.String()}
+			}
+			if i.PresentationUniqueKey = PresentationKey(i, series, false, "", nil); i.PresentationUniqueKey != key.String {
+				l = append(l, i)
+			}
+			return nil
+		})
+	for _, i := range l {
+		if err == nil {
+			_, err = s.DB.Exec(ctx, `UPDATE "BaseItems" SET "PresentationUniqueKey" = ? WHERE "Id" = ?`, i.PresentationUniqueKey, i.ID)
+		}
+	}
+	return err
+}
+
 // SaveRemoteLinks merkt sich übernommene Einträge und ihren Stand.
 func (s *Store) SaveRemoteLinks(ctx context.Context, l ...RemoteLink) error {
 	return s.DB.Tx(ctx, func(tx *db.Tx) error {

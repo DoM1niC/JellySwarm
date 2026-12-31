@@ -273,17 +273,52 @@ func TestFederation(t *testing.T) {
 
 	// Ein neues Bild kommt an
 	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
-	r, _ := http.NewRequestWithContext(t.Context(), "POST", b.h.URL+"/Items/"+there.Id+"/Images/Primary", strings.NewReader(pixel))
-	r.Header.Set("Content-Type", "image/png")
-	r.Header.Set("Authorization", `MediaBrowser Token="`+admin+`"`)
-	if res, err := http.DefaultClient.Do(r); err != nil || res.StatusCode != 204 {
-		t.Fatal("Bild hochladen", err, res)
+	upload := func(id string) {
+		r, _ := http.NewRequestWithContext(t.Context(), "POST", b.h.URL+"/Items/"+id+"/Images/Primary", strings.NewReader(pixel))
+		r.Header.Set("Content-Type", "image/png")
+		r.Header.Set("Authorization", `MediaBrowser Token="`+admin+`"`)
+		if res, err := http.DefaultClient.Do(r); err != nil || res.StatusCode != 204 {
+			t.Fatal("Bild hochladen", err, res)
+		}
+	}
+	upload(there.Id)
+	shows := b.items(admin, "includeItemTypes=Series")
+	for _, i := range shows {
+		upload(i.Id)
 	}
 	a.sync(x.Id)
 	if st, host, img := a.get("/Items/" + matrix.Id + "/Images/Primary?format=Png"); st != 200 || !strings.HasSuffix(a.h.URL, host) || !strings.HasPrefix(string(img), "\x89PNG") {
 		raw, _ := base64.StdEncoding.DecodeString(pixel)
 		t.Errorf("Bild: %d von %s, %d Bytes (Vorlage %d)", st, host, len(img), len(raw))
 	}
+
+	// Das Bild einer Serie lässt ihre Staffeln und Folgen, wo sie sind; was früher verstellt wurde, berichtigt der Abgleich
+	count := func(s *fedServer, id, what string) int {
+		var r struct{ Items []fedItem }
+		s.ask("GET", "/Shows/"+id+"/"+what, admin, nil, &r)
+		return len(r.Items)
+	}
+	parts := func(when string) {
+		t.Helper()
+		for _, i := range shows {
+			for _, what := range []string{"Seasons", "Episodes"} {
+				if want, got := count(b, i.Id, what), count(a, here[i.Id], what); got != want || want == 0 {
+					t.Errorf("%s, %s: %d statt %d %s", when, i.Name, got, want, what)
+				}
+			}
+		}
+	}
+	for _, i := range shows {
+		if st, _, _ := a.get("/Items/" + here[i.Id] + "/Images/Primary"); st != 200 {
+			t.Errorf("Bild von %s: %d", i.Name, st)
+		}
+	}
+	parts("nach dem Bild")
+	if _, err := a.Store.DB.Exec(t.Context(), `UPDATE "BaseItems" SET "PresentationUniqueKey" = 'verstellt-' || "Id" WHERE "Type" IN (?, ?)`, store.TypeName(dto.BaseItemKindSeries), store.TypeName(dto.BaseItemKindSeason)); err != nil {
+		t.Fatal(err)
+	}
+	a.sync(x.Id)
+	parts("nach dem Abgleich")
 
 	// Abspielen, erst durch A, dann direkt bei B
 	hostA, hostB := strings.TrimPrefix(a.h.URL, "http://"), strings.TrimPrefix(b.h.URL, "http://")
@@ -383,7 +418,7 @@ func TestFederation(t *testing.T) {
 	}
 
 	// Ein weiterer Server sieht hier nur Eigenes, sonst liefen Titel im Kreis
-	r, _ = http.NewRequestWithContext(t.Context(), "GET", a.h.URL+"/UserViews", nil)
+	r, _ := http.NewRequestWithContext(t.Context(), "GET", a.h.URL+"/UserViews", nil)
 	r.Header.Set("Authorization", `MediaBrowser Token="`+admin+`"`)
 	r.Header.Set(remote.PeerHeader, "1")
 	res, err := http.DefaultClient.Do(r)

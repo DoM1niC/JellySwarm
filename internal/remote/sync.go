@@ -161,6 +161,9 @@ func (r *run) all(ctx context.Context) error {
 	if !r.x.Enabled {
 		return s.drop(ctx, r.x, func(string) bool { return true })
 	}
+	if err := s.Store.FixRemoteKeys(ctx, r.x.ID); err != nil {
+		return err
+	}
 	c := *r.x
 	i, err := s.identify(ctx, &c)
 	if err != nil {

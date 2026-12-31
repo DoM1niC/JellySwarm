@@ -326,6 +326,9 @@ func (s *Service) dropExtracted(ctx context.Context, i *store.Item) error {
 // presentationKey ist CreatePresentationUniqueKey.
 func (x *run) presentationKey(ctx context.Context) (string, error) {
 	i, group := x.i, x.lib.EnableAutomaticSeriesGrouping
+	if _, _, remote := i.Remote(); remote { // Staffeln und Folgen verweisen auf den Schlüssel, den der Abgleich vergibt
+		group = false
+	}
 	if i.Kind != dto.BaseItemKindSeries || !group {
 		return store.PresentationKey(i, x.series, false, "", nil), nil
 	}
