@@ -45,6 +45,7 @@ type Library interface {
 	PauseWatch(paths ...string) (resume func())
 	ScanTop(ctx context.Context) error
 	ReadNow(paths ...string)
+	QueueRefresh(id dto.ID, o library.RefreshOptions)
 }
 
 // Deps sind die Dienste, die Live-TV braucht.

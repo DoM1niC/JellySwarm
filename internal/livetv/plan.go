@@ -121,7 +121,7 @@ func (s *Service) CreateTimer(ctx context.Context, t Timer) (string, error) {
 		return "", fmt.Errorf("%w: die Sendung ist schon vorbei", ErrInvalid)
 	}
 	t.ID, t.IsManual = dto.NewID().String(), true
-	revived, busy := false, false
+	busy := false
 	if err := s.changeTimers(func(l []Timer) ([]Timer, bool) {
 		n := programIndex(l, t.ProgramID)
 		if n < 0 {
@@ -130,7 +130,7 @@ func (s *Service) CreateTimer(ctx context.Context, t Timer) (string, error) {
 		if busy = l[n].Status != dto.RecordingStatusCancelled && l[n].Status != dto.RecordingStatusCompleted; busy {
 			return l, false
 		}
-		l[n].Status, l[n].IsManual, revived, t.ID = dto.RecordingStatusNew, true, true, l[n].ID
+		l[n].Status, l[n].IsManual, t.ID = dto.RecordingStatusNew, true, l[n].ID
 		return l, true
 	}); err != nil {
 		return "", err
@@ -138,9 +138,7 @@ func (s *Service) CreateTimer(ctx context.Context, t Timer) (string, error) {
 	if busy {
 		return "", fmt.Errorf("%w: A scheduled recording already exists for this program.", ErrInvalid)
 	}
-	if !revived {
-		s.notify("TimerCreated", t.ID, t.ProgramID)
-	}
+	s.notify("TimerCreated", t.ID, t.ProgramID) // das Original verschweigt eine wiederbelebte, andere Geräte zeigten sie dann nicht
 	return t.ID, nil
 }
 

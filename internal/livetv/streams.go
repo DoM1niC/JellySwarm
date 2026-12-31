@@ -312,7 +312,9 @@ func (s *Service) examine(ctx context.Context, q *dto.MediaSourceInfo, id, token
 			s.log.Error("Sender lässt sich nicht auslesen", "quelle", id, "fehler", err)
 		} else if len(m.MediaStreams) > 0 {
 			t := m.MediaStreams
-			first := func(typ dto.MediaStreamType) int { return slices.IndexFunc(m.MediaStreams, func(x dto.MediaStream) bool { return x.Type == typ }) }
+			first := func(typ dto.MediaStreamType) int {
+				return slices.IndexFunc(m.MediaStreams, func(x dto.MediaStream) bool { return x.Type == typ })
+			}
 			if token != "" {
 				t = nil
 				for _, typ := range []dto.MediaStreamType{dto.MediaStreamTypeVideo, dto.MediaStreamTypeAudio} {

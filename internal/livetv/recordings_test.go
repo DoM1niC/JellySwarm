@@ -18,11 +18,12 @@ import (
 
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/library"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
-type fakeLibrary struct{ read, deleted atomic.Int32 }
+type fakeLibrary struct{ read, deleted, refreshed atomic.Int32 }
 
 func (*fakeLibrary) Score(*store.Item) {}
 func (*fakeLibrary) Search(context.Context, library.SearchQuery) ([]dto.RemoteSearchResult, error) {
@@ -38,6 +39,9 @@ func (f *fakeLibrary) Delete(context.Context, library.DeleteOptions, ...*store.I
 func (*fakeLibrary) PauseWatch(...string) func()   { return func() {} }
 func (*fakeLibrary) ScanTop(context.Context) error { return nil }
 func (f *fakeLibrary) ReadNow(p ...string)         { f.read.Add(int32(len(p))) }
+func (f *fakeLibrary) QueueRefresh(dto.ID, library.RefreshOptions) {
+	f.refreshed.Add(1)
+}
 
 // RecordingHelperTests.GetRecordingName_Success
 func TestRecordingName(t *testing.T) {
@@ -357,6 +361,13 @@ func timerIndexOf(l []Timer, program string) int { return programIndex(l, progra
 func TestRecording(t *testing.T) {
 	t.Parallel()
 	s, x, c := setup(t, 1)
+	var created atomic.Int32
+	s.Bus = &event.Bus{}
+	event.On(s.Bus, func(e event.LiveTV) {
+		if e.Kind == "TimerCreated" {
+			created.Add(1)
+		}
+	})
 	s.Start()
 	lib := s.Library.(*fakeLibrary)
 	addProgram(t, s, c[0], "p1", "Kurz", -time.Minute, time.Minute+2*time.Second, nil)
@@ -397,6 +408,9 @@ func TestRecording(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "erneute Aufnahme beginnt nicht", func() bool { _, ok := s.ActiveRecording(long); return ok })
+	if n := created.Load(); n != 3 {
+		t.Errorf("%d von 3 angelegten Aufnahmen gemeldet", n)
+	}
 	s.Close()
 	if r, ok := s.Timer(long); !ok || r.Status != dto.RecordingStatusInProgress {
 		t.Errorf("nach dem Ende: %+v", r)
@@ -405,6 +419,29 @@ func TestRecording(t *testing.T) {
 	defer n.Close()
 	n.Start()
 	eventually(t, "geht nach dem Neustart nicht weiter", func() bool { p, ok := n.ActiveRecording(long); return ok && strings.HasSuffix(p, " - 2.ts") })
+}
+
+func TestRecordingStill(t *testing.T) {
+	t.Parallel()
+	s, _, _ := setup(t, 1)
+	i := &store.Item{ID: dto.NewID(), Kind: dto.BaseItemKindMovie, Name: "Ohne Bild", Path: "/aufnahmen/ohne.ts", DateCreated: dto.Now(), DateModified: dto.Now()}
+	if err := s.Store.Save(t.Context(), i); err != nil {
+		t.Fatal(err)
+	}
+	n := &s.Library.(*fakeLibrary).refreshed
+	if s.still("/aufnahmen/fehlt.ts"); n.Load() != 0 {
+		t.Error("fremde Datei aufgefrischt")
+	}
+	if s.still(i.Path); n.Load() != 1 {
+		t.Error("Standbild nicht geholt")
+	}
+	i.Images = []store.Image{{Type: dto.ImageTypePrimary, Path: "/bild.jpg", DateModified: dto.Now()}}
+	if err := s.Store.Save(t.Context(), i); err != nil {
+		t.Fatal(err)
+	}
+	if s.still(i.Path); n.Load() != 1 {
+		t.Error("vorhandenes Bild übergangen")
+	}
 }
 
 func TestRecordingRetry(t *testing.T) {

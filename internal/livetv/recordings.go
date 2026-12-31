@@ -31,6 +31,7 @@ const (
 	maxRetries = 10
 	retryAfter = time.Minute
 	cutShort   = 30 * time.Second // endet der Strom früher vor dem geplanten Ende, gilt die Aufnahme als abgebrochen
+	stillAfter = 20 * time.Second // so lange nach dem Ende hat die Bibliothek die fertige Datei sicher gelesen
 	firstRead  = 15 * time.Second // so lange läuft eine Aufnahme, bevor die Bibliothek die Datei zum ersten Mal liest
 )
 
@@ -250,6 +251,23 @@ func (s *Service) record(ctx context.Context, r *recording) {
 		return append(l, t), true
 	})
 	s.postProcess(path)
+	s.wg.Go(func() {
+		select {
+		case <-time.After(stillAfter):
+			s.still(path)
+		case <-s.base.Done():
+		}
+	})
+}
+
+// still holt einer fertigen Aufnahme ohne Bild ein Standbild. Ihre NFO sperrt sie gegen Anbieter und damit auch dagegen; im Original
+// bleibt sie deshalb meist ohne.
+func (s *Service) still(path string) {
+	l, err := s.Store.ByPath(s.base, path, store.Load{Images: true})
+	if err != nil || len(l) != 1 || l[0].Image(dto.ImageTypePrimary, 0) != nil {
+		return
+	}
+	s.Library.QueueRefresh(l[0].ID, library.RefreshOptions{Images: dto.MetadataRefreshModeFullRefresh})
 }
 
 // capture schreibt den Sender in eine Datei, bis die Sendung vorbei ist oder ctx endet. path ist leer, wenn es gar nicht so weit kam.
