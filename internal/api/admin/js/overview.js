@@ -1,5 +1,5 @@
 // Übersicht: was gerade läuft, wie es dem Rechner geht und was zuletzt geschah.
-import { api, ask, badge, button, card, empty, enter, fmt, h, href, icon, picture, poll, toast, zone } from './core.js';
+import { api, ask, badge, button, card, empty, enter, fmt, h, href, icon, inLibrary, picture, poll, toast, zone } from './core.js';
 import { morph } from './motion.js';
 import { chartCard, columns, lines, methodName, series } from './charts.js';
 
@@ -11,8 +11,21 @@ function live(s, refresh) {
   const share = i.RunTimeTicks ? Math.min(100, (p.PositionTicks ?? 0) / i.RunTimeTicks * 100) : 0;
   const id = i.SeriesId ?? i.Id;
   const send = (path, body) => api.post(`Sessions/${s.Id}/${path}`, body);
+  const toggle = async () => { await send('Playing/PlayPause'); setTimeout(refresh, 700); };
+  const stop = async () => {
+    if (!await ask('Wiedergabe beenden?', `Bei ${s.UserName ?? s.DeviceName} endet die Wiedergabe von „${i.Name}“.`, { ok: 'Beenden', danger: true })) return;
+    await send('Playing/Stop');
+    setTimeout(refresh, 700);
+  };
+  const message = async () => {
+    const text = await enter('Nachricht senden', `Erscheint bei ${s.UserName ?? s.DeviceName} auf dem Bildschirm`, '', { ok: 'Senden', area: true });
+    if (text) { await send('Message', { Header: 'Nachricht', Text: text, TimeoutMs: 10000 }); toast('Gesendet.'); }
+  };
+  const acts = () => [i.SeriesName ?? i.Name, s.SupportsMediaControl && { name: p.IsPaused ? 'Weiter' : 'Pause', sym: p.IsPaused ? 'play' : 'pause', run: toggle }, { name: 'Nachricht senden …', sym: 'chat', run: message },
+    i.Type !== 'TvChannel' && { name: 'Statistik des Titels', sym: 'chart', href: 'stats/title/' + id, line: true }, i.Type !== 'TvChannel' && { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(i.Id), blank: true },
+    s.UserId && !/^0+$/.test(s.UserId) && { name: `Konto von ${s.UserName}`, sym: 'users', href: 'users/' + s.UserId, line: true }, s.SupportsMediaControl && { name: 'Beenden …', sym: 'stop', danger: true, line: true, run: stop }];
   const why = t?.TranscodeReasons?.length ? 'Grund: ' + t.TranscodeReasons.join(', ') : null;
-  return h('article', { 'data-key': s.Id + i.Id + (p.IsPaused ? 1 : 0) }, picture(href(`Items/${id}/Images/Primary`, { maxHeight: 280, quality: 90 }), kind[i.Type] ?? 'film', 'poster big'),
+  return h('article', { 'data-key': s.Id + i.Id + (p.IsPaused ? 1 : 0), menu: acts }, picture(href(`Items/${id}/Images/Primary`, { maxHeight: 280, quality: 90 }), kind[i.Type] ?? 'film', 'poster big'),
     h('div', {}, h('strong', { title: i.SeriesName ?? i.Name }, i.SeriesName ?? i.Name),
       h('small', {}, i.SeriesName ? `S${i.ParentIndexNumber ?? '?'} F${i.IndexNumber ?? '?'} · ${i.Name}` : [i.ProductionYear, i.Album].filter(Boolean).join(' · ') || ' '),
       h('div', { class: 'meter', role: 'img', 'aria-label': fmt.pct(Math.round(share)) }, h('i', { style: { width: share + '%' } })),
@@ -20,16 +33,9 @@ function live(s, refresh) {
       h('small', { style: { display: 'block' } }, [s.UserName, ...(s.AdditionalUsers ?? []).map((u) => u.UserName)].join(', ') + ' · ' + s.Client + ' auf ' + s.DeviceName),
       h('div', { class: 'badges', style: { 'margin-top': '.4rem' } }, p.IsPaused && badge('Pause', 'warn', 'pause'), badge(methodName(p.PlayMethod) || 'Wiedergabe', p.PlayMethod === 'Transcode' ? 'warn' : 'good'),
         t && h('span', { class: 'badge', title: why }, [t.IsVideoDirect ? 'Bild direkt' : t.VideoCodec?.toUpperCase(), t.Bitrate && fmt.dec(t.Bitrate / 1e6) + ' Mbit/s', t.HardwareAccelerationType && t.HardwareAccelerationType !== 'none' && t.HardwareAccelerationType.toUpperCase()].filter(Boolean).join(' · ')))),
-    h('footer', {}, s.SupportsMediaControl && button('', async () => { await send('Playing/PlayPause'); setTimeout(refresh, 700); }, { sym: p.IsPaused ? 'play' : 'pause', title: p.IsPaused ? 'Weiter' : 'Pause', small: true }),
-      s.SupportsMediaControl && button('', async () => {
-        if (!await ask('Wiedergabe beenden?', `Bei ${s.UserName ?? s.DeviceName} endet die Wiedergabe von „${i.Name}“.`, { ok: 'Beenden', danger: true })) return;
-        await send('Playing/Stop');
-        setTimeout(refresh, 700);
-      }, { sym: 'stop', title: 'Beenden', small: true }),
-      button('Nachricht', async () => {
-        const text = await enter('Nachricht senden', `Erscheint bei ${s.UserName ?? s.DeviceName} auf dem Bildschirm`, '', { ok: 'Senden', area: true });
-        if (text) { await send('Message', { Header: 'Nachricht', Text: text, TimeoutMs: 10000 }); toast('Gesendet.'); }
-      }, { sym: 'chat', small: true })));
+    h('footer', {}, s.SupportsMediaControl && button('', toggle, { sym: p.IsPaused ? 'play' : 'pause', title: p.IsPaused ? 'Weiter' : 'Pause', small: true }),
+      s.SupportsMediaControl && button('', stop, { sym: 'stop', title: 'Beenden', small: true }),
+      button('Nachricht', message, { sym: 'chat', small: true })));
 }
 
 const tile = (name, value, sub) => h('div', { class: 'tile' }, h('span', {}, name), h('b', {}, value), h('small', {}, sub));

@@ -1,5 +1,5 @@
 // Bibliotheken: Ordner, Metadaten und Bilder je Bibliothek.
-import { api, ask, badge, button, card, dialog, empty, enter, fmt, h, icon, listing, poll, poster, toast } from './core.js';
+import { api, ask, badge, button, dialog, empty, enter, fmt, h, href, icon, listing, more, poll, poster, toast } from './core.js';
 import { countries, folder, form, languages } from './form.js';
 
 const types = { movies: ['Filme', 'film'], tvshows: ['Serien', 'tv'], music: ['Musik', 'music'], musicvideos: ['Musikvideos', 'music'], homevideos: ['Eigene Videos und Fotos', 'film'], books: ['Bücher und Hörbücher', 'list'], boxsets: ['Sammlungen', 'archive'], mixed: ['Filme und Serien gemischt', 'folder'] };
@@ -18,6 +18,29 @@ async function refresh(l) {
     actions: (close) => [button('Abbrechen', () => close(false)), button('Starten', () => close(true), { kind: 'primary' })] })) return;
   await api.post(`Items/${l.ItemId}/Refresh`, undefined, { Recursive: true, metadataRefreshMode: 'FullRefresh', imageRefreshMode: 'FullRefresh', replaceAllMetadata: mode.value === 'all', replaceAllImages: images.checked });
   toast('Die Aktualisierung läuft.');
+}
+
+async function rename(l) {
+  const n = await enter('Bibliothek umbenennen', 'Name', l.Name);
+  if (!n || n === l.Name) return null;
+  await api.post('Library/VirtualFolders/Name', undefined, { name: l.Name, newName: n, refreshLibrary: false });
+  toast('Umbenannt.');
+  return n;
+}
+
+async function remove(l) {
+  if (!await ask('Bibliothek entfernen?', `„${l.Name}“ verschwindet mit allen Angaben aus der Mediathek. Die Dateien auf der Platte bleiben.`, { ok: 'Entfernen', danger: true, type: l.Name })) return false;
+  await api.del('Library/VirtualFolders', { name: l.Name, refreshLibrary: true });
+  toast('Die Bibliothek ist entfernt.');
+  return true;
+}
+
+async function addFolder(l) {
+  const p = await folder(l.Locations[0] ?? '');
+  if (!p) return false;
+  await api.post('Library/VirtualFolders/Paths', { Name: l.Name, PathInfo: { Path: p } }, { refreshLibrary: true });
+  toast('Der Ordner wird eingelesen.');
+  return true;
 }
 
 async function create(ctx) {
@@ -50,6 +73,17 @@ async function list(ctx) {
   ctx.title('Bibliotheken', { actions: [button('Alle einlesen', async () => { await api.post('Library/Refresh'); toast('Alle Bibliotheken werden eingelesen.'); }, { sym: 'refresh' }), button('Bibliothek anlegen', () => create(ctx), { kind: 'primary', sym: 'plus' })] });
   const byName = (a, b) => a.Name.localeCompare(b.Name, 'de', { numeric: true });
   const kind = (x) => types[x.CollectionType ?? 'mixed'] ?? types.mixed, busy = (x) => x.RefreshProgress !== undefined && x.RefreshProgress !== null, off = (x) => x.LibraryOptions?.Enabled === false;
+  const acts = (x) => {
+    const own = x.Locations.length > 0, again = async (done) => { if (await done) await load(); };
+    return [x.Name, { name: 'Einstellungen', sym: 'gear', href: 'libraries/' + x.ItemId }, { name: 'In der Mediathek öffnen', sym: 'out', href: href('web/').href + '#/list?parentId=' + x.ItemId, blank: true },
+      own && { name: 'Einlesen', sym: 'refresh', line: true, disabled: busy(x), run: () => scan(x) }, own && { name: 'Metadaten aktualisieren …', sym: 'download', run: () => refresh(x) }, own && { name: 'Ordner hinzufügen …', sym: 'plus', run: () => again(addFolder(x)) },
+      { name: 'Umbenennen …', sym: 'edit', line: true, run: () => again(rename(x)) }, { name: off(x) ? 'Wieder anzeigen' : 'Ausblenden', sym: 'power', run: async () => {
+        const { LibraryOptions: o } = (await all()).find((y) => y.ItemId === x.ItemId);
+        await api.post('Library/VirtualFolders/LibraryOptions', { Id: x.ItemId, LibraryOptions: { ...o, Enabled: off(x) } });
+        toast(off(x) ? `„${x.Name}“ ist wieder zu sehen.` : `„${x.Name}“ sieht jetzt niemand mehr, die Angaben bleiben.`);
+        await load();
+      } }, { name: 'Entfernen …', sym: 'trash', danger: true, line: true, run: () => again(remove(x)) }];
+  };
   const l = listing(ctx, {
     search: 'Name oder Ordner suchen', text: (x) => [x.Name, ...x.Locations].join(' '), cards: true, frame: (...x) => h('div', {}, ...x),
     filters: [{ key: 'type', name: 'Art', options: (rows) => [['', 'Alle Arten'], ...Object.values(types).filter((t) => rows.some((x) => kind(x) === t)).map(([n]) => [n, n])], test: (x, v) => kind(x)[0] === v },
@@ -58,18 +92,19 @@ async function list(ctx) {
     none: empty('Noch keine Bibliothek', 'Eine Bibliothek fasst Ordner mit Filmen, Serien oder Musik zusammen.'),
     draw: (l) => h('div', { class: 'people wide' }, l.map((x) => {
       const [t, sym] = kind(x);
-      return h('section', { class: 'card spaced' }, h('div', { class: 'title' }, poster(x.PrimaryImageItemId || x.ItemId, sym, 'poster wide'), h('div', {}, h('a', { href: 'libraries/' + x.ItemId }, h('strong', {}, x.Name)), h('small', {}, t), off(x) && badge('ausgeschaltet', 'warn'))),
+      return h('section', { class: 'card spaced', menu: () => acts(x) }, h('div', { class: 'title' }, poster(x.PrimaryImageItemId || x.ItemId, sym, 'poster wide'), h('div', {}, h('a', { href: 'libraries/' + x.ItemId }, h('strong', {}, x.Name)), h('small', {}, t), off(x) && badge('ausgeschaltet', 'warn')), more(() => acts(x), `Mehr zu ${x.Name}`)),
         busy(x) ? h('div', {}, h('div', { class: 'meter' }, h('i', { style: { width: x.RefreshProgress + '%' } })), h('small', {}, `wird eingelesen, ${fmt.pct(Math.round(x.RefreshProgress))}`)) : h('small', { style: { display: 'block', 'overflow-wrap': 'anywhere' } }, x.Locations.length ? x.Locations.join(', ') : 'von einem verbundenen Server oder ohne Ordner'),
         h('div', { class: 'actions' }, x.Locations.length > 0 && button('Einlesen', () => scan(x), { sym: 'refresh', small: true }), h('a', { class: 'button', href: 'libraries/' + x.ItemId, style: { 'min-height': '32px', 'font-size': '.9rem' } }, 'Einstellungen')));
     })),
   });
   let before = '';
-  await poll(ctx.signal, 5000, async () => {
-    const rows = await all(), key = JSON.stringify(rows.map((x) => [x.Name, x.Locations, x.RefreshProgress, x.RefreshStatus]));
+  const load = async () => {
+    const rows = await all(), key = JSON.stringify(rows.map((x) => [x.Name, x.Locations, x.RefreshProgress, x.RefreshStatus, off(x)]));
     if (key === before) return;
     before = key;
     l.show(rows);
-  });
+  };
+  await poll(ctx.signal, 5000, load);
   return l.el;
 }
 
@@ -82,17 +117,13 @@ async function edit(ctx, id) {
   const offer = await api.get('Libraries/AvailableOptions', { libraryContentType: type === 'mixed' ? '' : type });
   const source = { load: async () => { const x = (await all()).find((y) => y.ItemId === id); if (!x) throw new Error('Die Bibliothek gibt es nicht mehr.'); return x.LibraryOptions; }, save: (o) => api.post('Library/VirtualFolders/LibraryOptions', { Id: id, LibraryOptions: o }) };
   ctx.title(l.Name, { back: ['libraries', 'Bibliotheken'], sub: types[type]?.[0], actions: [l.Locations.length > 0 && button('Einlesen', () => scan(l), { sym: 'refresh' }), l.Locations.length > 0 && button('Metadaten aktualisieren', () => refresh(l)), button('Umbenennen', async () => {
-    const n = await enter('Bibliothek umbenennen', 'Name', l.Name);
-    if (!n || n === l.Name) return;
-    await api.post('Library/VirtualFolders/Name', undefined, { name: l.Name, newName: n, refreshLibrary: false });
-    toast('Umbenannt.');
+    const n = await rename(l);
+    if (!n) return;
     const x = (await all()).find((y) => y.Name === n);
     ctx.guard = null;
     ctx.go(x ? 'libraries/' + x.ItemId : 'libraries', { replace: true });
   }), button('Entfernen', async () => {
-    if (!await ask('Bibliothek entfernen?', `„${l.Name}“ verschwindet mit allen Angaben aus der Mediathek. Die Dateien auf der Platte bleiben.`, { ok: 'Entfernen', danger: true, type: l.Name })) return;
-    await api.del('Library/VirtualFolders', { name: l.Name, refreshLibrary: true });
-    toast('Die Bibliothek ist entfernt.');
+    if (!await remove(l)) return;
     ctx.guard = null;
     ctx.go('libraries');
   }, { kind: 'danger', sym: 'trash' })] });
@@ -123,11 +154,7 @@ async function edit(ctx, id) {
   const groups = [
     { title: 'Allgemein', fields: [bool('Enabled', 'Bibliothek anzeigen', 'Ausgeschaltet sieht sie niemand, die Angaben bleiben erhalten.'), l.Locations.length > 0 && bool('EnableRealtimeMonitor', 'Echtzeitüberwachung', 'Neue und geänderte Dateien erscheinen von selbst.'), has('homevideos') && bool('EnablePhotos', 'Fotos anzeigen')].filter(Boolean) },
     l.Locations.length > 0 && { title: 'Ordner', actions: () => button('Ordner hinzufügen', async () => {
-      const p = await folder(l.Locations[0] ?? '');
-      if (!p) return;
-      await api.post('Library/VirtualFolders/Paths', { Name: l.Name, PathInfo: { Path: p } }, { refreshLibrary: true });
-      draw((await all()).find((y) => y.ItemId === id).Locations);
-      toast('Der Ordner wird eingelesen.');
+      if (await addFolder(l)) draw((await all()).find((y) => y.ItemId === id).Locations);
     }, { sym: 'plus', small: true }), body: () => paths },
     l.Locations.length > 0 && { title: 'Metadaten', fields: [
       { key: 'PreferredMetadataLanguage', label: 'Sprache', type: 'select', options: async () => [['', 'Wie der Server'], ...(await languages()).slice(1)] }, { key: 'MetadataCountryCode', label: 'Land', type: 'select', options: async () => [['', 'Wie der Server'], ...(await countries()).slice(1)] },

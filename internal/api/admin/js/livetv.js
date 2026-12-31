@@ -1,5 +1,5 @@
 // Live-TV: Tuner, Programmquellen und welche Sendung zu welchem Sender gehört. Aufnahmen stehen unter Einstellungen › Live-TV.
-import { api, ask, avatar, badge, button, card, choose, debounce, dialog, empty, fmt, h, icon, label, listing, poll, session, table, toast } from './core.js';
+import { api, ask, avatar, badge, button, card, choose, copy, debounce, dialog, empty, fmt, h, icon, label, listing, poll, session, table, toast } from './core.js';
 import { folder } from './form.js';
 
 const field = (label, input, help) => h('label', { class: 'stack' }, h('span', {}, label), input, help && h('small', {}, help));
@@ -94,7 +94,7 @@ async function mapping(ctx, id) {
       { name: 'Sender', value: (c) => c.Name, sort: 'name', asc: true },
       { name: 'Programm', value: (c) => (c.ProviderChannelId ? [c.ProviderChannelName, ' ', h('small', {}, c.ProviderChannelId)] : badge('ohne Programm', 'warn')) },
       { name: '', value: (c) => button('Ändern', () => change(c), { small: true, sym: 'edit' }) },
-    ], rows, { ...order, caption: 'Senderzuordnung' }),
+    ], rows, { ...order, menu: (c) => [c.Name, { name: 'Zuordnung ändern …', sym: 'edit', run: () => change(c) }, { name: 'Namen kopieren', sym: 'copy', run: () => copy(c.Name) }], caption: 'Senderzuordnung' }),
   });
   const change = (c) => dialog({
     title: c.Name, wide: true,
@@ -147,23 +147,26 @@ export default async function (ctx) {
   };
   const changed = async (r) => { if (r) await load(); };
   const remove = async (what, text, path, id) => { if (await ask(what, text, { ok: 'Entfernen', danger: true })) { await api.del(path, { id }); await load(); } };
+  const rework = async (t) => changed(await tuner(t)), drop = (t) => remove('Tuner entfernen?', `Die Sender von „${tunerName(t)}“ und ihr Programm verschwinden. Aufnahmen bleiben.`, 'LiveTv/TunerHosts', t.Id);
+  const reworkSource = async (p) => changed(await source(p, o.TunerHosts)), dropSource = (p) => remove('Programmquelle entfernen?', 'Beim nächsten Aktualisieren verschwindet auch ihr Programm.', 'LiveTv/ListingProviders', p.Id);
+  const unlock = async (u) => { await allow([u]); await load(); };
   const tuners = listing(ctx, {
     key: 'tuner.', rows: [], search: 'Tuner suchen', text: (t) => tunerName(t) + ' ' + kinds[t.Type], cards: true, frame: (...x) => h('div', {}, ...x),
     none: empty('Noch kein Tuner', 'Mit einer M3U-Liste oder einem HDHomeRun im Heimnetz erscheint Live-TV bei allen, die es sehen dürfen.'),
-    draw: (l) => h('ul', { class: 'rows' }, l.map((t) => h('li', {}, icon('tv'), h('div', {}, tunerName(t), h('small', {}, [kinds[t.Type] ?? t.Type, place(t.Url), t.TunerCount ? fmt.count(t.TunerCount, 'Sender gleichzeitig', 'Sender gleichzeitig') : 'ohne Grenze', t.Type === 'm3u' && !t.AllowStreamSharing && 'Strom nicht geteilt'].filter(Boolean).join(' · '))),
-      h('span', { class: 'row-actions' }, button('Bearbeiten', async () => changed(await tuner(t)), { sym: 'edit', small: true }), button('', () => remove('Tuner entfernen?', `Die Sender von „${tunerName(t)}“ und ihr Programm verschwinden. Aufnahmen bleiben.`, 'LiveTv/TunerHosts', t.Id), { sym: 'trash', title: 'Entfernen', kind: 'danger', small: true }))))),
+    draw: (l) => h('ul', { class: 'rows' }, l.map((t) => h('li', { menu: () => [tunerName(t), { name: 'Bearbeiten …', sym: 'edit', run: () => rework(t) }, { name: 'Programm aktualisieren', sym: 'refresh', run: () => refresh.click() }, { name: 'Entfernen …', sym: 'trash', danger: true, line: true, run: () => drop(t) }] }, icon('tv'), h('div', {}, tunerName(t), h('small', {}, [kinds[t.Type] ?? t.Type, place(t.Url), t.TunerCount ? fmt.count(t.TunerCount, 'Sender gleichzeitig', 'Sender gleichzeitig') : 'ohne Grenze', t.Type === 'm3u' && !t.AllowStreamSharing && 'Strom nicht geteilt'].filter(Boolean).join(' · '))),
+      h('span', { class: 'row-actions' }, button('Bearbeiten', () => rework(t), { sym: 'edit', small: true }), button('', () => drop(t), { sym: 'trash', title: 'Entfernen', kind: 'danger', small: true }))))),
   });
   const sources = listing(ctx, {
     key: 'quelle.', rows: [], search: 'Programmquelle suchen', text: (p) => p.Path ?? p.Type, cards: true, frame: (...x) => h('div', {}, ...x),
     none: empty('Noch keine Programmquelle', 'Ohne sie zeigen die Sender nicht, was gerade läuft, und Aufnahmen lassen sich nicht planen.'),
-    draw: (l) => h('ul', { class: 'rows' }, l.map((p) => h('li', {}, icon('list'), h('div', {}, place(p.Path ?? p.Type), h('small', {}, [p.Type === 'xmltv' ? 'XMLTV' : p.Type + ' (nicht unterstützt)', p.EnableAllTuners ? 'für alle Tuner' : 'für ' + (o.TunerHosts.filter((t) => (p.EnabledTuners ?? []).includes(t.Id)).map(tunerName).join(', ') || 'keinen Tuner')].join(' · '))),
-      h('span', { class: 'row-actions' }, p.Type === 'xmltv' && [h('a', { class: 'button small', href: 'livetv/zuordnung/' + encodeURIComponent(p.Id) }, 'Zuordnung'), button('Bearbeiten', async () => changed(await source(p, o.TunerHosts)), { sym: 'edit', small: true })],
-      button('', () => remove('Programmquelle entfernen?', 'Beim nächsten Aktualisieren verschwindet auch ihr Programm.', 'LiveTv/ListingProviders', p.Id), { sym: 'trash', title: 'Entfernen', kind: 'danger', small: true }))))),
+    draw: (l) => h('ul', { class: 'rows' }, l.map((p) => h('li', { menu: () => [place(p.Path ?? p.Type), p.Type === 'xmltv' && { name: 'Sender zuordnen', sym: 'link', href: 'livetv/zuordnung/' + encodeURIComponent(p.Id) }, p.Type === 'xmltv' && { name: 'Bearbeiten …', sym: 'edit', run: () => reworkSource(p) }, { name: 'Entfernen …', sym: 'trash', danger: true, line: true, run: () => dropSource(p) }] }, icon('list'), h('div', {}, place(p.Path ?? p.Type), h('small', {}, [p.Type === 'xmltv' ? 'XMLTV' : p.Type + ' (nicht unterstützt)', p.EnableAllTuners ? 'für alle Tuner' : 'für ' + (o.TunerHosts.filter((t) => (p.EnabledTuners ?? []).includes(t.Id)).map(tunerName).join(', ') || 'keinen Tuner')].join(' · '))),
+      h('span', { class: 'row-actions' }, p.Type === 'xmltv' && [h('a', { class: 'button small', href: 'livetv/zuordnung/' + encodeURIComponent(p.Id) }, 'Zuordnung'), button('Bearbeiten', () => reworkSource(p), { sym: 'edit', small: true })],
+      button('', () => dropSource(p), { sym: 'trash', title: 'Entfernen', kind: 'danger', small: true }))))),
   });
   const viewers = listing(ctx, {
     key: 'ohne.', rows: [], search: 'Benutzer suchen', text: (u) => label(u) + ' ' + u.Name, cards: true, frame: (...x) => h('div', {}, ...x),
     none: empty('Alle sehen Live-TV', 'Einzelnen entziehst du es unter Benutzer › Rechte.'),
-    draw: (l) => h('ul', { class: 'rows' }, l.map((u) => h('li', {}, avatar(u), h('div', {}, label(u), h('small', {}, u.Policy.IsAdministrator ? 'Administrator' : 'Benutzer')), h('span', { class: 'row-actions' }, button('Freischalten', async () => { await allow([u]); await load(); }, { small: true }))))),
+    draw: (l) => h('ul', { class: 'rows' }, l.map((u) => h('li', { menu: () => [label(u), { name: 'Freischalten', sym: 'check', run: () => unlock(u) }, { name: 'Alle Rechte', sym: 'key', href: `users/${u.Id}/rechte` }] }, avatar(u), h('div', {}, label(u), h('small', {}, u.Policy.IsAdministrator ? 'Administrator' : 'Benutzer')), h('span', { class: 'row-actions' }, button('Freischalten', () => unlock(u), { small: true }))))),
   });
   const all = button('Alle freischalten', async () => { const l = users.filter((u) => !watches(u) && !u.Policy.IsDisabled); if (await ask('Alle freischalten?', `${fmt.count(l.length, 'Benutzer sieht', 'Benutzer sehen')} dann Live-TV.`, { ok: 'Freischalten' })) { await allow(l); await load(); } });
   ctx.title('Live-TV', { actions: [h('a', { class: 'button', href: 'settings/livetv' }, icon('gear'), 'Aufnahmen'), refresh] });

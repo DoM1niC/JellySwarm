@@ -1,6 +1,7 @@
 // Gerüst: Anmeldung, Menü, Wege und Suche. Jede Seite ist ein Modul mit einer Funktion, die ein Element liefert.
 import { api, avatar, button, dialog, failed, findToken, fmt, forget, h, href, icon, label, root, session, signIn, signOut, ssoProviders, ssoReturn, ssoStart, toast, ask, ApiError } from './core.js';
 import { hideTip } from './charts.js';
+import { installMenus } from './menu.js';
 import { appear, blend, forgetGlide, glide, vanish } from './motion.js';
 import { installSelects } from './select.js';
 import { index as settingsIndex, pages as settingsPages } from './settings.js';
@@ -235,6 +236,7 @@ document.addEventListener('click', (e) => {
 });
 
 installSelects();
+installMenus();
 addEventListener('resize', () => { for (const n of document.querySelectorAll('aside nav, .tabs, .subnav')) glide(n, n.className || 'menu'); });
 
 (async function boot() {

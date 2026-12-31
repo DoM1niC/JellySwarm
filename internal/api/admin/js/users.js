@@ -1,5 +1,5 @@
 // Benutzer: Übersicht, Anlegen und alles, was zu einem Konto gehört.
-import { api, ask, avatar, badge, button, card, dialog, empty, fmt, h, icon, label, listing, session, toast, values } from './core.js';
+import { api, ask, avatar, badge, button, dialog, empty, fmt, h, icon, label, listing, more, session, toast, values } from './core.js';
 import { folders, form } from './form.js';
 import { bool, changeMany, disabled, hidden, rating, rights } from './rights.js';
 
@@ -10,41 +10,87 @@ const how = (u, l) => { // Woher das Konto kommt, sofern nicht von hier
   return !/default/i.test(p.Name) ? p.Name.replace(/[ -]?(Authentication|Auth)\b.*$/i, '') || p.Name : null;
 };
 
+const change = async (u, set) => { const { Policy } = await api.get('Users/' + u.Id); await api.post(`Users/${u.Id}/Policy`, { ...Policy, ...set }); };
+
+async function remove(u) {
+  if (!await ask('Benutzer löschen?', `Das Konto „${u.Name}“ und alles, was dazu gemerkt ist (Gesehen-Status, Favoriten, Anmeldungen), wird gelöscht. In der Statistik bleibt es ohne Namen stehen.`, { ok: 'Löschen', danger: true })) return false;
+  await api.del('Users/' + u.Id);
+  toast('Der Benutzer ist gelöscht.');
+  return true;
+}
+
+async function password(u) {
+  const p = h('input', { type: 'password', autocomplete: 'new-password', autofocus: true });
+  if (await dialog({ title: 'Passwort setzen', body: () => h('label', { class: 'stack' }, h('span', {}, `Neues Passwort für ${label(u)}`), p), actions: (close) => [button('Abbrechen', () => close()), button('Passwort setzen', async () => {
+    if (!p.value) { p.focus(); throw new Error('Bitte ein neues Passwort eingeben.'); }
+    await api.post('Users/Password', { CurrentPw: '', NewPw: p.value }, { userId: u.Id });
+    close(true);
+  }, { kind: 'primary', type: 'submit' })] })) toast('Das Passwort ist geändert.');
+}
+
 async function list(ctx) {
   const load = async () => (await api.get('Users', null, ctx.signal)).sort((a, b) => label(a).localeCompare(label(b), 'de'));
   const [users, auth] = await Promise.all([load(), providers()]);
   const from = (u) => how(u, auth) ?? 'Dieser Server', last = (u) => (u.LastActivityDate ? new Date(u.LastActivityDate).getTime() : 0), days = (n) => Date.now() - n * 864e5;
   let picked = null; // ausgewählte Konten, solange mehrere geändert werden sollen
-  const pick = async (on) => { picked = on ? new Map() : null; bar.hidden = !on; several.hidden = on || users.length < 2; await l.again(); count(); };
+  const pick = async (on, u) => { picked = on ? new Map(u && [[u.Id, u]]) : null; bar.hidden = !on; several.hidden = on || users.length < 2; await l.again(); count(); };
   const count = () => {
     if (!picked) return;
     const found = l.matches(), all = found.every((u) => picked.has(u.Id));
     said.textContent = picked.size ? fmt.count(picked.size, 'Benutzer ausgewählt', 'Benutzer ausgewählt') : 'Benutzer antippen';
     every.replaceChildren(h('span', {}, all && found.length ? 'Keine' : `Alle ${fmt.num(found.length)}`));
     every.disabled = !found.length;
-    change.disabled = !picked.size;
+    rework.disabled = !picked.size;
   };
   const said = h('span', { role: 'status' }), every = button('Alle', async () => { const found = l.matches(), all = found.every((u) => picked.has(u.Id)); for (const u of found) if (all) picked.delete(u.Id); else picked.set(u.Id, u); await l.again(); });
-  const change = button('Rechte ändern', async () => {
+  const reload = async () => { const all = await load(); head(all.length); await l.show(all); };
+  const changePicked = async () => {
     if (!await changeMany([...picked.values()])) return;
-    await l.show(await load());
+    await reload();
     await pick(false);
-  }, { kind: 'primary', sym: 'edit' });
-  const bar = h('div', { class: 'savebar', hidden: true }, said, h('span', { class: 'grow' }), every, button('Fertig', () => pick(false)), change);
+  };
+  const rework = button('Rechte ändern', changePicked, { kind: 'primary', sym: 'edit' });
+  const bar = h('div', { class: 'savebar', hidden: true }, said, h('span', { class: 'grow' }), every, button('Fertig', () => pick(false)), rework);
   const several = button('Mehrere auswählen', () => pick(true), { sym: 'check' });
   several.hidden = users.length < 2;
   const person = (u) => [avatar(u), h('div', {}, h('strong', {}, label(u)), h('small', {}, label(u) !== u.Name && u.Name + ' · ', u.LastActivityDate ? 'aktiv ' + fmt.ago(u.LastActivityDate) : 'noch nie da'),
     h('div', { class: 'badges' }, u.Policy.IsAdministrator && badge('Administrator', 'blue'), u.Policy.IsDisabled && badge('gesperrt', 'bad'), how(u, auth) && badge(how(u, auth))))];
-  const tick = (u) => { const c = h('input', { type: 'checkbox', checked: picked.has(u.Id), onchange: () => { if (c.checked) picked.set(u.Id, u); else picked.delete(u.Id); count(); } }); return h('label', { class: 'card' }, ...person(u), c); };
+  const devices = async (u) => {
+    if (!(await api.get('Devices', { userId: u.Id })).Items.length) return toast(`${label(u)} ist auf keinem Gerät angemeldet.`);
+    await ctx.go('devices?user=' + encodeURIComponent(label(u)));
+  };
+  const acts = (u) => {
+    if (picked) return [label(u), { name: picked.has(u.Id) ? 'Abwählen' : 'Auswählen', sym: 'check', run: () => { if (picked.has(u.Id)) picked.delete(u.Id); else picked.set(u.Id, u); return l.again(); } },
+      { name: 'Rechte der Ausgewählten ändern', sym: 'edit', disabled: !picked.size, run: changePicked }, { name: 'Auswahl beenden', sym: 'close', line: true, run: () => pick(false) }];
+    const to = 'users/' + u.Id, me = u.Id === session.user.Id, { IsAdministrator: admin, IsDisabled: off } = u.Policy;
+    return [label(u), { name: 'Konto', sym: 'edit', href: to }, { name: 'Rechte', sym: 'key', href: to + '/rechte' }, { name: 'Bibliotheken', sym: 'folder', href: to + '/bibliotheken' }, { name: 'Jugendschutz', sym: 'users', href: to + '/jugendschutz' },
+      { name: 'Statistik', sym: 'chart', href: 'stats/' + to, line: true }, { name: 'Geräte', sym: 'device', run: () => devices(u) },
+      !me && !how(u, auth) && { name: 'Passwort setzen', sym: 'key', line: true, run: () => password(u) },
+      !me && { name: admin ? 'Verwaltungsrecht entziehen' : 'Zum Administrator machen', sym: 'gear', line: !!how(u, auth), run: async () => {
+        if (!admin && !await ask('Zum Administrator machen?', `${label(u)} darf dann alles, auch diese Verwaltung benutzen.`, { ok: 'Zum Administrator machen', danger: true })) return;
+        await change(u, { IsAdministrator: !admin });
+        toast(admin ? `${label(u)} darf den Server nicht mehr verwalten.` : `${label(u)} ist jetzt Administrator.`);
+        await reload();
+      } },
+      !me && (off || !admin) && { name: off ? 'Entsperren' : 'Sperren', sym: 'power', run: async () => {
+        if (!off && !await ask('Benutzer sperren?', `${label(u)} wird überall abgemeldet und kann sich nicht mehr anmelden.`, { ok: 'Sperren', danger: true })) return;
+        await change(u, { IsDisabled: !off });
+        toast(off ? `${label(u)} kann sich wieder anmelden.` : `${label(u)} ist gesperrt.`);
+        await reload();
+      } },
+      users.length > 1 && { name: 'Mehrere auswählen', sym: 'check', line: true, run: () => pick(true, u) },
+      !me && { name: 'Löschen', sym: 'trash', danger: true, line: true, run: async () => { if (await remove(u)) await reload(); } }];
+  };
+  const tick = (u) => { const c = h('input', { type: 'checkbox', checked: picked.has(u.Id), onchange: () => { if (c.checked) picked.set(u.Id, u); else picked.delete(u.Id); count(); } }); return h('label', { class: 'card', menu: () => acts(u) }, ...person(u), c); };
   const l = listing(ctx, {
     rows: users, search: 'Benutzer suchen', text: (u) => u.Name + ' ' + label(u), cards: true, frame: (...x) => h('div', {}, ...x),
     filters: [{ key: 'role', name: 'Rolle', options: [['', 'Alle Rollen'], ['admin', 'Administratoren'], ['user', 'Ohne Verwaltungsrecht'], ['disabled', 'Gesperrt']], test: (u, v) => (v === 'disabled' ? u.Policy.IsDisabled : u.Policy.IsAdministrator === (v === 'admin')) },
       new Set(users.map(from)).size > 1 && { key: 'source', name: 'Herkunft', options: values(from, 'Jede Herkunft'), test: (u, v) => from(u) === v },
       { key: 'active', name: 'Aktivität', options: [['', 'Aktiv oder nicht'], ['7', 'Aktiv in 7 Tagen'], ['30', 'Aktiv in 30 Tagen'], ['-90', 'Seit 90 Tagen nicht da'], ['never', 'Noch nie da']], test: (u, v) => (v === 'never' ? !last(u) : v < 0 ? last(u) > 0 && last(u) < days(-v) : last(u) >= days(v)) }],
     sorts: [['name', 'Nach Name'], ['last', 'Zuletzt aktiv', (a, b) => last(b) - last(a)]],
-    draw: (l) => { queueMicrotask(count); return h('div', { class: 'people' }, l.map((u) => (picked ? tick(u) : h('a', { class: 'card', href: 'users/' + u.Id }, ...person(u))))); },
+    draw: (l) => { queueMicrotask(count); return h('div', { class: 'people' }, l.map((u) => (picked ? tick(u) : h('div', { class: 'person', menu: () => acts(u) }, h('a', { class: 'card', href: 'users/' + u.Id }, ...person(u)), more(() => acts(u), `Mehr zu ${label(u)}`))))); },
   });
-  ctx.title('Benutzer', { sub: fmt.count(users.length, 'Konto', 'Konten'), actions: [several, button('Benutzer anlegen', async () => {
+  const add = button('Benutzer anlegen', async () => {
     let name, password, all;
     const id = await dialog({
       title: 'Benutzer anlegen',
@@ -59,7 +105,9 @@ async function list(ctx) {
       }, { kind: 'primary', type: 'submit' })],
     });
     if (id) ctx.go('users/' + id);
-  }, { kind: 'primary', sym: 'plus' })] });
+  }, { kind: 'primary', sym: 'plus' });
+  const head = (n) => ctx.title('Benutzer', { sub: fmt.count(n, 'Konto', 'Konten'), actions: [several, add] });
+  head(users.length);
   return h('div', {}, l.el, bar);
 }
 
@@ -76,9 +124,7 @@ async function edit(ctx, id, tab = '') {
   const look = { load: async () => ({ DisplayName: (await api.get('Users/' + id)).DisplayName ?? '' }), save: (o) => api.post(`Instant/Users/${id}/DisplayName`, o) };
   const policy = { load: async () => (await api.get('Users/' + id)).Policy, save: (o) => api.post(`Users/${id}/Policy`, o) };
   ctx.title(label(u), { back: ['users', 'Benutzer'], sub: u.LastActivityDate ? `zuletzt aktiv ${fmt.ago(u.LastActivityDate)}, angemeldet ${fmt.ago(u.LastLoginDate)}` : 'noch nie angemeldet', actions: [h('a', { class: 'button', href: 'stats/users/' + id }, icon('chart'), 'Statistik'), !me && button('Löschen', async () => {
-    if (!await ask('Benutzer löschen?', `Das Konto „${u.Name}“ und alles, was dazu gemerkt ist (Gesehen-Status, Favoriten, Anmeldungen), wird gelöscht. In der Statistik bleibt es ohne Namen stehen.`, { ok: 'Löschen', danger: true })) return;
-    await api.del('Users/' + id);
-    toast('Der Benutzer ist gelöscht.');
+    if (!await remove(u)) return;
     ctx.guard = null;
     ctx.go('users');
   }, { kind: 'danger', sym: 'trash' })] });

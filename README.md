@@ -38,6 +38,7 @@ macOS warnen, weil die Pakete kein Zertifikat tragen) stehen in der [Anleitung d
 `http://<server>:8096/admin` öffnet neben der gewohnten Weboberfläche eine zweite für Administratoren (im Dashboard unter Plugins → „Verwaltung und Statistik“).
 Wer in der Weboberfläche angemeldet ist, ist es auch dort; sonst geht es mit Benutzername und Passwort (auch LDAP) oder per SSO hinein, jeweils nur für Administratoren. Jede Seite hat eine eigene Adresse, etwa `/admin/settings/network` oder `/admin/stats`.
 Alle Listen lassen sich durchsuchen, filtern, sortieren und seitenweise blättern (25 bis 200 Einträge). Auswahl und Seite stehen in der Adresse und überstehen Neuladen und Lesezeichen.
+Ein Rechtsklick auf einen Eintrag (am Handy ein langer Druck, auf Karten auch „⋯“) zeigt, was sich damit tun lässt, etwa ein Konto sperren oder eine Bibliothek einlesen. Mit Umschalt kommt das Menü des Browsers.
 - **Übersicht:** was gerade läuft und auf welchem Weg, Auslastung, Speicherplatz, letzte Ereignisse.
 - **Statistik:** welcher Film und welche Serie wie oft, wie lange und von wem gesehen wurde, ob zu Ende oder nur angebrochen und bis wohin; dazu Zeiten, Programme, Umwandlungen
   mit Grund, nie Gesehenes und CSV zum Mitnehmen.

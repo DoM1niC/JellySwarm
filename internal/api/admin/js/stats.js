@@ -1,5 +1,5 @@
 // Wiedergabestatistik: Überblick, Titel, Benutzer, Verlauf und was nie jemand gesehen hat.
-import { api, ask, avatar, badge, button, card, choose, empty, fmt, h, href, icon, label, listing, poster, save, segment, table, toast, zone } from './core.js';
+import { api, ask, avatar, badge, button, card, choose, empty, fmt, h, icon, inLibrary, label, listing, poster, save, segment, table, toast, zone } from './core.js';
 import { appear } from './motion.js';
 import { chartCard, columns, heat, methodName, ranks, series, shares } from './charts.js';
 
@@ -65,7 +65,6 @@ function change(now, before) {
   return h('span', { class: d > 0 ? 'up' : 'down' }, `${d > 0 ? '+' : '−'}${fmt.num(Math.abs(d))} % `, h('span', { class: 'muted' }, 'zum Zeitraum davor'));
 }
 
-const webItem = (id) => href('web/').href + '#/details?id=' + id;
 const link = (x) => (/^0*$/.test(x.Id ?? '') ? null : 'stats/title/' + x.Id);
 export const outcome = (x) => [x.Finished ? `${fmt.num(x.Finished)}× zu Ende` : null, x.Open ? `${fmt.num(x.Open)}× angebrochen` : null].filter(Boolean).join(', ') || 'Ausgang unbekannt';
 
@@ -126,7 +125,7 @@ async function titles(ctx, users, group) {
     draw: (rows, order) => table([{ name: people ? 'Benutzer' : 'Titel', sort: 'name', asc: true, value: (x) => h('div', { class: 'title' }, people ? avatar(users.find((u) => u.Id === x.Id) ?? {}) : poster(x.Id, kinds[x.Kind] ?? 'film'), h('div', {}, (people ? users.some((u) => u.Id === x.Id) : x.Kind !== 'MusicAlbum' && link(x)) ? h('a', { href: people ? 'stats/users/' + x.Id : link(x) }, x.Name) : h('b', {}, x.Name))) },
       { name: 'Wiedergaben', num: true, sort: 'plays', value: (x) => fmt.num(x.Plays) }, people ? { name: 'Titel', num: true, opt: true, value: (x) => fmt.num(x.Titles) } : { name: 'Zuschauer', num: true, sort: 'viewers', value: (x) => fmt.num(x.Viewers) },
       { name: 'Zu Ende', num: true, sort: 'finished', value: (x) => orNone(x, x.Finished) }, { name: 'Angebrochen', num: true, sort: 'open', value: (x) => orNone(x, x.Open) },
-      { name: 'Zeit', num: true, sort: 'seconds', value: (x) => fmt.dur(x.Seconds) }, { name: 'Zuletzt', num: true, opt: true, sort: 'last', value: (x) => h('span', { title: fmt.date(x.Last) }, fmt.ago(x.Last)) }], rows, { ...order, caption: people ? 'Benutzer' : 'Titel' }),
+      { name: 'Zeit', num: true, sort: 'seconds', value: (x) => fmt.dur(x.Seconds) }, { name: 'Zuletzt', num: true, opt: true, sort: 'last', value: (x) => h('span', { title: fmt.date(x.Last) }, fmt.ago(x.Last)) }], rows, { ...order, menu: (x) => (people ? users.some((u) => u.Id === x.Id) && userMenu(x) : itemMenu(x.Id, x.Name, x.Kind)) || [], caption: people ? 'Benutzer' : 'Titel' }),
     tail: button('CSV', () => csv(people ? 'benutzer' : 'titel', [people ? 'Benutzer' : 'Titel', 'Wiedergaben', 'Zuschauer', 'Titel', 'Zu Ende', 'Angebrochen', 'Minuten', 'Zuletzt'], 'Instant/Stats/Titles', query(),
       (x) => [x.Name, x.Plays, x.Viewers, x.Titles, x.Finished, x.Open, Math.round(x.Seconds / 60), fmt.date(x.Last)]), { sym: 'download', title: 'Als CSV speichern' }),
   });
@@ -141,17 +140,23 @@ const state = (x) => {
   return badge(`bis ${fmt.pct(Math.min(100, Math.round(x.PositionTicks / x.RunTimeTicks * 100)))}`, 'warn');
 };
 
+// Kontextmenüs für Titel und Benutzer, wo immer sie in der Statistik stehen
+const itemMenu = (id, name, kind) => [name, kind !== 'MusicAlbum' && link({ Id: id }) && { name: 'Statistik', sym: 'chart', href: link({ Id: id }) }, link({ Id: id }) && { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(id), blank: true }];
+const userMenu = (x) => [x.Name, { name: 'Statistik', sym: 'chart', href: 'stats/users/' + x.Id }, { name: 'Konto', sym: 'edit', href: 'users/' + x.Id }, { name: 'Rechte', sym: 'key', href: `users/${x.Id}/rechte` }];
+
 function historyTable(l, order, { user = true, title = true, removed } = {}) {
+  const remove = async (x) => {
+    if (!await ask('Eintrag löschen?', `Die Wiedergabe von „${x.Name}“ verschwindet aus der Statistik. Der Gesehen-Status in der Mediathek bleibt.`, { ok: 'Löschen', danger: true })) return;
+    await api.del('Instant/Stats/History/' + x.Id);
+    removed();
+  };
+  const menu = (x) => { const [name, ...rest] = itemMenu(x.Kind === 'Episode' && !/^0+$/.test(x.SeriesId) ? x.SeriesId : x.ItemId, x.SeriesName && x.Kind === 'Episode' ? x.SeriesName : x.Name, x.Kind); return [name, title && rest, user && x.UserName && { name: `Statistik von ${x.UserName}`, sym: 'users', href: 'stats/users/' + x.UserId, line: title }, removed && { name: 'Aus der Statistik löschen …', sym: 'trash', danger: true, line: true, run: () => remove(x) }]; };
   return table([title && { name: 'Titel', value: (x) => h('div', { class: 'title' }, poster(x.Kind === 'Episode' && !/^0+$/.test(x.SeriesId) ? x.SeriesId : x.ItemId, kinds[x.Kind] ?? 'film'), h('div', {}, h('a', { href: 'stats/title/' + (x.Kind === 'Episode' && !/^0+$/.test(x.SeriesId) ? x.SeriesId : x.ItemId) }, x.SeriesName && x.Kind === 'Episode' ? x.SeriesName : x.Name),
     x.SeriesName && h('small', {}, x.Kind === 'Episode' ? [episode(x), x.Name].filter(Boolean).join(' · ') : x.SeriesName))) },
   user && { name: 'Benutzer', value: (x) => x.UserName || h('span', { class: 'muted' }, 'Gelöschter Benutzer') }, { name: 'Wann', sort: 'date', value: (x) => h('span', { title: 'bis ' + fmt.date(x.DateEnded) }, fmt.date(x.DateStarted)) },
   { name: 'Gesehen', num: true, value: (x) => fmt.dur(x.Seconds) }, { name: 'Stand', value: state },
   { name: 'Gerät', opt: true, value: (x) => h('div', {}, x.Device || '–', h('small', { style: { display: 'block' }, title: x.Detail }, [x.Client, methodName(x.Method)].filter(Boolean).join(' · '))) },
-  removed && { name: '', value: (x) => button('', async () => {
-    if (!await ask('Eintrag löschen?', `Die Wiedergabe von „${x.Name}“ verschwindet aus der Statistik. Der Gesehen-Status in der Mediathek bleibt.`, { ok: 'Löschen', danger: true })) return;
-    await api.del('Instant/Stats/History/' + x.Id);
-    removed();
-  }, { sym: 'trash', title: 'Aus der Statistik löschen', kind: 'ghost', small: true }) }].filter(Boolean), l, { ...order, caption: 'Wiedergaben' });
+  removed && { name: '', value: (x) => button('', () => remove(x), { sym: 'trash', title: 'Aus der Statistik löschen', kind: 'ghost', small: true }) }].filter(Boolean), l, { ...order, menu, caption: 'Wiedergaben' });
 }
 
 const outcomes = [['', 'Zu Ende oder nicht'], ['finished', 'Zu Ende'], ['open', 'Angebrochen'], ['unknown', 'Unbekannt']];
@@ -187,8 +192,8 @@ async function untouched(ctx) {
       return { ...r, note: h('header', {}, h('div', {}, h('h2', {}, fmt.count(r.TotalRecordCount, films ? 'Film' : 'Serie', films ? 'Filme' : 'Serien') + ' hat noch niemand angefangen'), h('p', {}, `Zusammen ${fmt.bytes(r.TotalSize)}. Gezählt wird auch, was vor der Aufzeichnung gesehen wurde.`))) };
     },
     none: empty('Nichts gefunden', 'Alles wurde schon einmal angefangen.'),
-    draw: (rows, order) => { const films = l.query().kind === 'movies'; return table([{ name: 'Titel', sort: 'name', asc: true, value: (x) => h('div', { class: 'title' }, poster(x.Id, films ? 'film' : 'tv'), h('div', {}, h('a', { href: webItem(x.Id) }, x.Name), h('small', {}, x.Year))) }, !films && { name: 'Folgen', num: true, value: (x) => fmt.num(x.Files) },
-      { name: 'Hinzugefügt', num: true, sort: 'created', asc: true, value: (x) => fmt.day(x.DateCreated) }, { name: 'Größe', num: true, sort: 'size', value: (x) => (x.Size ? fmt.bytes(x.Size) : '–') }].filter(Boolean), rows, order); },
+    draw: (rows, order) => { const films = l.query().kind === 'movies'; return table([{ name: 'Titel', sort: 'name', asc: true, value: (x) => h('div', { class: 'title' }, poster(x.Id, films ? 'film' : 'tv'), h('div', {}, h('a', { href: inLibrary(x.Id) }, x.Name), h('small', {}, x.Year))) }, !films && { name: 'Folgen', num: true, value: (x) => fmt.num(x.Files) },
+      { name: 'Hinzugefügt', num: true, sort: 'created', asc: true, value: (x) => fmt.day(x.DateCreated) }, { name: 'Größe', num: true, sort: 'size', value: (x) => (x.Size ? fmt.bytes(x.Size) : '–') }].filter(Boolean), rows, { ...order, menu: (x) => [x.Name, { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(x.Id), blank: true }] }); },
   });
   await l.again();
   return l.el;
@@ -226,7 +231,7 @@ async function title(ctx, users, id) {
       return card('', {}, empty('Keine Wiedergaben', 'Diesen Titel hat im gewählten Zeitraum niemand gesehen.'));
     }
     const isSeries = t.Kind === 'Series';
-    ctx.title(t.Name, { back: ['stats/titles', 'Titel'], actions: h('a', { class: 'button', href: webItem(id) }, icon('out'), 'In der Mediathek') });
+    ctx.title(t.Name, { back: ['stats/titles', 'Titel'], actions: h('a', { class: 'button', href: inLibrary(id) }, icon('out'), 'In der Mediathek') });
     const list = await historyView(ctx, () => ({ ...q(), itemId: isSeries ? '' : id, seriesId: isSeries ? id : '' }), { key: 'history.', title: isSeries, users, frame: plain });
     list.again();
     const stops = t.Stops.some(Boolean) && columns('Wo abgebrochen wurde', t.Stops.map((n, i) => ({ label: `${i * 10}%`, title: `Zwischen ${i * 10} und ${i * 10 + 10} %`, values: [n] })), [{ name: 'Angebrochen', color: 'var(--c1)' }], 'count', { height: 190 });

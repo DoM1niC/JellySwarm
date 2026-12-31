@@ -53,26 +53,32 @@ async function edit(s) {
 
 export default async function (ctx) {
   let keys = await api.get('Instant/Keys', null, ctx.signal);
+  const revoke = async (k) => { await api.del('Instant/Keys/' + k.Id); await drawKeys(); };
   const open = listing(ctx, {
     key: 'keys.', rows: keys.Keys, frame: (...x) => h('div', {}, ...x), none: h('p', { class: 'muted' }, 'Kein Schlüssel ist offen.'),
     filters: [{ key: 'state', name: 'Stand', options: [['', 'Eingelöst oder nicht'], ['used', 'Schon eingelöst'], ['new', 'Noch nicht eingelöst']], test: (k, v) => (v === 'used') === k.Uses > 0 }], cards: true,
     sorts: [['created', 'Neueste zuerst', (a, b) => new Date(b.DateCreated) - new Date(a.DateCreated)], ['expires', 'Läuft bald ab', (a, b) => new Date(a.DateExpires) - new Date(b.DateExpires)]],
-    draw: (l) => h('ul', { class: 'rows' }, l.map((k) => h('li', {}, icon('key'), h('div', {}, `Vom ${fmt.date(k.DateCreated)}`, h('small', {}, `gültig bis ${fmt.date(k.DateExpires)} · ${k.Uses ? fmt.num(k.Uses) + '-mal eingelöst' : 'noch nicht eingelöst'}`)), button('Zurückziehen', async () => { await api.del('Instant/Keys/' + k.Id); await drawKeys(); }, { small: true })))),
+    draw: (l) => h('ul', { class: 'rows' }, l.map((k) => h('li', { menu: () => [{ name: 'Zurückziehen', sym: 'trash', danger: true, run: () => revoke(k) }] }, icon('key'), h('div', {}, `Vom ${fmt.date(k.DateCreated)}`, h('small', {}, `gültig bis ${fmt.date(k.DateExpires)} · ${k.Uses ? fmt.num(k.Uses) + '-mal eingelöst' : 'noch nicht eingelöst'}`)), button('Zurückziehen', () => revoke(k), { small: true })))),
   });
   const rows = card('Offene Schlüssel', {}, open.el);
   const drawKeys = async () => { keys = await api.get('Instant/Keys', null, ctx.signal); open.show(keys.Keys); rows.hidden = !keys.Keys.length; };
   rows.hidden = !keys.Keys.length;
   const state = (s) => (s.LastError ? 'error' : s.IsEnabled ? 'on' : 'off');
+  const sync = async (s) => { await api.post(`Instant/Servers/${s.Id}/Sync`); toast('Der Abgleich läuft.'); }, rework = async (s) => { if (await edit(s)) await draw(); }, again = async (s) => { if (await login(s)) await draw(); };
+  const part = async (s) => {
+    if (!await ask('Server trennen?', `Die Bibliotheken von „${s.Name}“ verschwinden hier. Was Benutzer gesehen und gemerkt haben, bleibt für eine spätere Verbindung erhalten.`, { ok: 'Trennen', danger: true })) return;
+    await api.del('Instant/Servers/' + s.Id);
+    await draw();
+  };
+  const acts = (s) => [s.Name, { name: 'Bearbeiten …', sym: 'edit', run: () => rework(s) }, { name: 'Abgleichen', sym: 'refresh', run: () => sync(s) }, !s.Access && { name: 'Neu anmelden …', sym: 'key', run: () => again(s) },
+    s.Access && { name: 'Was er von hier sieht', sym: 'folder', href: `users/${s.Access.UserId}/bibliotheken` }, /^https?:/i.test(s.PublicUrl || s.Url) && { name: 'Seite des Servers öffnen', sym: 'out', href: s.PublicUrl || s.Url, blank: true, line: true },
+    { name: 'Trennen …', sym: 'trash', danger: true, line: true, run: () => part(s) }];
   const list = listing(ctx, {
     search: 'Server oder Bibliothek suchen', text: (s) => [s.Name, s.Url, s.UserName, ...s.Libraries.map((x) => x.Title || x.Name)].join(' '), cards: true, frame: (...x) => h('div', { class: 'spaced' }, ...x),
     filters: [{ key: 'state', name: 'Stand', options: [['', 'Jeder Stand'], ['on', 'Verbunden'], ['error', 'Mit Fehler'], ['off', 'Ausgeschaltet']], test: (s, v) => state(s) === v }, { key: 'kind', name: 'Art', options: [['', 'Alle Server'], ['swarm', 'JellySwarm'], ['original', 'Original-Jellyfin']], test: (s, v) => !!s.IsInstant === (v === 'swarm') }],
     sorts: [['name', 'Nach Name', (a, b) => a.Name.localeCompare(b.Name, 'de', { numeric: true })], ['sync', 'Zuletzt abgeglichen', (a, b) => new Date(b.DateLastSync ?? 0) - new Date(a.DateLastSync ?? 0)]],
     none: card('', {}, empty('Noch kein Server verbunden', 'Die Bibliotheken eines verbundenen Servers erscheinen hier wie eigene. Die Dateien bleiben dort.')),
-    draw: (l) => l.map((s) => card(s.Name, { sub: s.Url, actions: [button('Abgleichen', async () => { await api.post(`Instant/Servers/${s.Id}/Sync`); toast('Der Abgleich läuft.'); }, { sym: 'refresh', small: true }), button('Bearbeiten', async () => { if (await edit(s)) await draw(); }, { sym: 'edit', small: true }), !s.Access && button('Neu anmelden', async () => { if (await login(s)) await draw(); }, { small: true }), button('', async () => {
-      if (!await ask('Server trennen?', `Die Bibliotheken von „${s.Name}“ verschwinden hier. Was Benutzer gesehen und gemerkt haben, bleibt für eine spätere Verbindung erhalten.`, { ok: 'Trennen', danger: true })) return;
-      await api.del('Instant/Servers/' + s.Id);
-      await draw();
-    }, { sym: 'trash', title: 'Trennen', kind: 'danger', small: true })] },
+    draw: (l) => l.map((s) => card(s.Name, { sub: s.Url, menu: () => acts(s), actions: [button('Abgleichen', () => sync(s), { sym: 'refresh', small: true }), button('Bearbeiten', () => rework(s), { sym: 'edit', small: true }), !s.Access && button('Neu anmelden', () => again(s), { small: true }), button('', () => part(s), { sym: 'trash', title: 'Trennen', kind: 'danger', small: true })] },
     h('div', { class: 'badges' }, badge(s.LastError ? 'Fehler' : s.IsEnabled ? 'verbunden' : 'ausgeschaltet', s.LastError ? 'bad' : s.IsEnabled ? 'good' : 'warn', s.LastError ? 'warn' : 'check'), badge((s.IsInstant ? 'JellySwarm ' : 'Jellyfin ') + s.Version), badge(s.Access ? 'mit Schlüssel' : `als ${s.UserName}`), badge({ auto: 'Wiedergabe automatisch', direct: 'Wiedergabe direkt', proxy: 'Wiedergabe durch diesen Server' }[s.Mode] ?? s.Mode)),
     s.LastError && h('p', { class: 'bad-text', style: { 'margin-top': '.6rem' } }, s.LastError),
     h('p', { style: { 'margin-top': '.6rem' } }, s.Libraries.filter((x) => !x.IsHidden).map((x) => x.Title || x.Name).join(', ') || 'Keine Bibliothek sichtbar'),

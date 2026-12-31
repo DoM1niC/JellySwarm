@@ -9,6 +9,7 @@ export const root = new URL('.', document.baseURI); // …/admin/
 export const server = new URL('..', root); // Wurzel der Schnittstelle, auch hinter einem Vorsatz
 
 const SVG = 'http://www.w3.org/2000/svg';
+export const menus = new WeakMap(); // Element → Einträge seines Kontextmenüs, siehe menu.js
 
 function fill(e, attributes, children) {
   for (const [k, v] of Object.entries(attributes ?? {})) {
@@ -16,6 +17,7 @@ function fill(e, attributes, children) {
     if (k === 'class') e.setAttribute('class', v);
     else if (k === 'style') for (const [n, x] of Object.entries(v)) e.style.setProperty(n, x);
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'menu') { menus.set(e, v); e.dataset.menu = ''; }
     else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'open' || k === 'selected') e[k] = v;
     else e.setAttribute(k, v === true ? '' : v);
   }
@@ -57,6 +59,7 @@ const icons = {
   down: 'M12 5v14M6 13l6 6 6-6',
   right: 'M9 5l7 7-7 7',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   exit: 'M10 4H4v16h6M15 8l4 4-4 4M19 12H9',
   sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.400M17.6 17.600L19 19M5 19l1.4-1.400M17.6 6.400L19 5',
@@ -234,6 +237,9 @@ export const fmt = {
   count: (n, eins, viele) => `${number.format(n ?? 0)} ${n === 1 ? eins : viele}`,
 };
 
+// Dieselbe Stelle in der Mediathek
+export const inLibrary = (id) => href('web/').href + '#/details?id=' + id;
+
 export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // ---- Hinweise und Rückfragen ----
@@ -261,6 +267,9 @@ export function button(text, run, { kind = '', sym, title, small, type = 'button
   });
   return b;
 }
+
+// more ist der Knopf „⋯“ für alle, die nicht auf die Idee mit dem Rechtsklick kommen.
+export const more = (menu, title = 'Mehr') => h('button', { type: 'button', class: 'ghost small square', 'data-more': true, 'aria-haspopup': 'menu', 'aria-label': title, title, menu }, icon('more'));
 
 // dialog zeigt ein Fenster; body und actions bekommen close(wert). Ergebnis ist der übergebene Wert, sonst undefined.
 export function dialog({ title, body, actions, wide }) {
@@ -323,7 +332,7 @@ export function save(name, text, type = 'text/plain') {
 
 // ---- Bausteine ----
 
-export const card = (title, { sub, actions, id, cls = '' } = {}, ...children) => h('section', { class: 'card ' + cls, id },
+export const card = (title, { sub, actions, id, menu, cls = '' } = {}, ...children) => h('section', { class: 'card ' + cls, id, menu },
   (title || actions) && h('header', {}, h('div', {}, h('h2', {}, title), sub && h('p', {}, sub)), actions && h('div', { class: 'actions' }, actions)), children);
 
 export const badge = (text, kind = '', sym) => h('span', { class: 'badge ' + kind }, sym && icon(sym), text);
@@ -332,8 +341,9 @@ export const empty = (title, text, action) => h('div', { class: 'empty' }, h('st
 
 // Tabelle: columns = [{ name, value(row) → Text oder Element, num, opt (schmal ausgeblendet), sort, asc }]
 // sort ist der Schlüssel der geltenden Spalte, mit „-“ davor umgekehrt; asc heißt, die gewöhnliche Richtung steigt (Namen), sonst steht das Größte oben.
+// menu(zeile) liefert die Einträge des Kontextmenüs einer Zeile.
 // Auf schmalen Bildschirmen wird jede Zeile zu einem Eintrag mit beschrifteten Werten, mit plain bleibt es beim seitlichen Rollen.
-export function table(columns, rows, { sort = '', onsort, row: click, caption, plain } = {}) {
+export function table(columns, rows, { sort = '', onsort, row: click, menu, caption, plain } = {}) {
   const by = sort.replace('-', ''), back = sort.startsWith('-');
   const head = (c) => {
     const on = c.sort && c.sort === by, up = !!c.asc !== back;
@@ -342,7 +352,7 @@ export function table(columns, rows, { sort = '', onsort, row: click, caption, p
   };
   return h('div', { class: 'scroll' }, h('table', { class: plain ? null : 'entries' }, caption && h('caption', { class: 'offscreen' }, caption),
     h('thead', {}, h('tr', {}, columns.map(head))),
-    h('tbody', {}, rows.map((r) => h('tr', { class: click ? 'click' : '', onclick: click && ((e) => { if (!e.target.closest('button,a,input')) click(r); }) },
+    h('tbody', {}, rows.map((r) => h('tr', { class: click ? 'click' : '', menu: menu && (() => menu(r)), onclick: click && ((e) => { if (!e.target.closest('button,a,input')) click(r); }) },
       columns.map((c) => h('td', { 'data-label': c.name || null, class: [c.num && 'num', c.opt && 'opt'].filter(Boolean).join(' ') }, c.value(r))))))));
 }
 
