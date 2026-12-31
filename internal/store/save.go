@@ -101,6 +101,7 @@ type node struct {
 	kind              Kind
 	path              string
 	locations         []string
+	liveTV            bool // die Ansicht „Live-TV“, der oberste Ordner aller Sender und Sendungen
 }
 
 // Tree kennt die Elternkette der Einträge und die Bibliotheken.
@@ -121,7 +122,8 @@ func (s *Store) NewTree(q db.Querier) *Tree {
 }
 
 func nodeOf(i *Item) *node {
-	return &node{id: i.ID, parent: i.ParentID, owner: i.OwnerID, kind: i.Kind, path: i.Path, locations: i.Data.PhysicalLocationsList}
+	return &node{id: i.ID, parent: i.ParentID, owner: i.OwnerID, kind: i.Kind, path: i.Path, locations: i.Data.PhysicalLocationsList,
+		liveTV: i.Kind == dto.BaseItemKindUserView && i.Data.ViewType == "livetv"}
 }
 
 func (t *Tree) put(i *Item) {
@@ -135,7 +137,7 @@ func (t *Tree) put(i *Item) {
 
 func (t *Tree) load(ctx context.Context, where string, args ...any) ([]*node, error) {
 	var l []*node
-	err := each(ctx, t.q, `SELECT "Id", "Type", "ParentId", "OwnerId", "Path", CASE WHEN "Type" LIKE '%CollectionFolder' THEN "Data" END FROM "BaseItems" WHERE `+where, args, func(r *sql.Rows) error {
+	err := each(ctx, t.q, `SELECT "Id", "Type", "ParentId", "OwnerId", "Path", CASE WHEN "Type" LIKE '%CollectionFolder' OR "Type" LIKE '%UserView' THEN "Data" END FROM "BaseItems" WHERE `+where, args, func(r *sql.Rows) error {
 		n := &node{}
 		var typ, data string
 		if err := r.Scan(&n.id, &typ, &n.parent, &n.owner, str{&n.path}, str{&data}); err != nil {
@@ -143,9 +145,12 @@ func (t *Tree) load(ctx context.Context, where string, args ...any) ([]*node, er
 		}
 		n.kind, n.path = KindOf(typ), t.s.expandPath(n.path)
 		if data != "" {
-			var d struct{ PhysicalLocationsList []string }
+			var d struct {
+				PhysicalLocationsList []string
+				ViewType              string
+			}
 			_ = json.Unmarshal([]byte(data), &d)
-			n.locations = d.PhysicalLocationsList
+			n.locations, n.liveTV = d.PhysicalLocationsList, n.kind == dto.BaseItemKindUserView && d.ViewType == "livetv"
 		}
 		l = append(l, n)
 		return nil
@@ -263,7 +268,7 @@ func (t *Tree) describe(ctx context.Context, i *Item) (c context2, err error) {
 	}
 	kette := append([]*node{n}, eltern...)
 	for x, k := range kette {
-		top := k.kind == dto.BaseItemKindPlaylistsFolder || k.kind == dto.BaseItemKindBasePluginFolder || k.kind == dto.BaseItemKindChannel ||
+		top := k.kind == dto.BaseItemKindPlaylistsFolder || k.kind == dto.BaseItemKindBasePluginFolder || k.kind == dto.BaseItemKindChannel || k.liveTV ||
 			x+1 < len(kette) && kette[x+1].kind == dto.BaseItemKindAggregateFolder
 		if top && c.topParent.IsEmpty() {
 			c.topParent = k.id

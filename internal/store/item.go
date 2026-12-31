@@ -234,6 +234,9 @@ type ItemData struct {
 	// Musik
 	HasLyrics  bool     `json:"HasLyrics,omitempty"`
 	LyricFiles []string `json:"LyricFiles,omitzero"`
+	// Sender
+	Number      string          `json:"Number,omitempty"`
+	ChannelType dto.ChannelType `json:"ChannelType,omitempty"`
 }
 
 // PlaylistShare ist eine Freigabe einer Wiedergabeliste.

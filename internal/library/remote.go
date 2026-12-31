@@ -11,9 +11,14 @@ import (
 
 // FetchVia lässt Bilder, deren Adresse mit prefix beginnt, von fetch holen statt aus dem Netz. Nur vor dem Start aufrufen.
 func (s *Service) FetchVia(prefix string, fetch func(ctx context.Context, address string) ([]byte, error)) {
+	s.FetchWhen(func(address string) bool { return strings.HasPrefix(address, prefix) }, fetch)
+}
+
+// FetchWhen ist FetchVia mit einer freien Bedingung.
+func (s *Service) FetchWhen(match func(address string) bool, fetch func(ctx context.Context, address string) ([]byte, error)) {
 	next := s.metadata.fetch
 	s.metadata.fetch = func(ctx context.Context, address string) ([]byte, error) {
-		if strings.HasPrefix(address, prefix) {
+		if match(address) {
 			return fetch(ctx, address)
 		}
 		return next(ctx, address)

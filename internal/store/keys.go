@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -87,6 +88,11 @@ func (r SortRules) SortNameOf(i *Item) string {
 		return num("%03d - ", i.ParentIndexNumber) + num("%04d - ", i.IndexNumber) + i.Name
 	case dto.BaseItemKindAudio, dto.BaseItemKindAudioBook:
 		return num("%04d - ", i.ParentIndexNumber) + num("%04d - ", i.IndexNumber) + i.Name
+	case dto.BaseItemKindLiveTvChannel:
+		if n, err := strconv.ParseFloat(strings.TrimSpace(i.Data.Number), 64); err == nil {
+			return fmt.Sprintf("%016.5f-", n) + i.Name
+		}
+		return i.Data.Number + "-" + i.Name
 	}
 	return clean(i.Name)
 }
@@ -182,8 +188,13 @@ func UserDataKeys(i, series *Item) []string {
 			k = a + "-" + k
 		}
 		return prepend(l, k)
-	case dto.BaseItemKindLiveTvChannel:
-		return []string{"LiveTvChannel-" + i.Name, id}
+	case dto.BaseItemKindLiveTvProgram:
+		if !i.IsSeries {
+			return prepend(prepend(l, i.Provider("Imdb")), i.Provider("Tmdb"))
+		}
+		if i.EpisodeTitle != "" {
+			return prepend(l, "Program-"+i.Name+i.EpisodeTitle)
+		}
 	}
 	return l
 }
