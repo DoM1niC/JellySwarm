@@ -496,3 +496,31 @@ func (x *scanner) closeWatches() {
 		w.notify = nil
 	}
 }
+
+// ReadNow liest Pfade sofort neu ein, auch solche, an denen der Server gerade selbst schreibt.
+func (s *Service) ReadNow(paths ...string) {
+	x := &s.scanner
+	l, err := x.current()
+	if err != nil {
+		s.Log.Error("Bibliotheken nicht lesbar", "fehler", err)
+		return
+	}
+	w := &x.watcher
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if x.ctx.Err() != nil {
+		return
+	}
+	if w.ready == nil {
+		w.ready = map[dto.ID][]string{}
+	}
+	for _, p := range paths {
+		if f := l.at(filepath.Clean(p)); f != nil {
+			w.ready[f.id] = append(w.ready[f.id], filepath.Clean(p))
+		}
+	}
+	if len(w.ready) > 0 && !w.working {
+		w.working = true
+		x.wg.Go(x.workChanges)
+	}
+}

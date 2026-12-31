@@ -20,6 +20,8 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
+	"git.3dns.eu/3DNS/instant-server/internal/library"
+	"git.3dns.eu/3DNS/instant-server/internal/probe"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -37,6 +39,12 @@ var (
 // Library ist, was Live-TV von der Bibliothek braucht.
 type Library interface {
 	Score(i *store.Item)
+	Search(ctx context.Context, q library.SearchQuery) ([]dto.RemoteSearchResult, error)
+	LocalImage(ctx context.Context, i *store.Item, t dto.ImageType, n int) (*store.Image, error)
+	Delete(ctx context.Context, o library.DeleteOptions, items ...*store.Item) error
+	PauseWatch(paths ...string) (resume func())
+	ScanTop(ctx context.Context) error
+	ReadNow(paths ...string)
 }
 
 // Deps sind die Dienste, die Live-TV braucht.
@@ -48,10 +56,15 @@ type Deps struct {
 	Log     *slog.Logger
 	Version string
 
-	Save    func(*dto.LiveTvOptions) error             // speichert die Einstellungen und meldet die Änderung
-	Refresh func()                                     // stößt die Aufgabe „Programm aktualisieren“ an
-	View    func(context.Context) (*store.Item, error) // die Ansicht „Live-TV“ über allen Sendern
-	IsLocal func(netip.Addr) bool                      // gehört eine Adresse zum eigenen Netz?
+	Save        func(*dto.LiveTvOptions) error                                   // speichert die Einstellungen und meldet die Änderung
+	Refresh     func()                                                           // stößt die Aufgabe „Programm aktualisieren“ an
+	View        func(context.Context) (*store.Item, error)                       // die Ansicht „Live-TV“ über allen Sendern
+	Probe       func(context.Context, *dto.MediaSourceInfo) (*probe.Info, error) // liest einen Sender aus; nil = es bleibt bei Annahmen
+	LocalURL    func() string                                                    // eigene Adresse für ffmpeg, mit Unterpfad
+	FFmpeg      string
+	FFmpegSince func(version ...int) bool
+	InUse       func(liveStreamID string) bool // spielt eine Sitzung den Strom noch?
+	IsLocal     func(netip.Addr) bool          // gehört eine Adresse zum eigenen Netz?
 }
 
 // Service ist der LiveTvManager samt TunerHostManager, ListingsManager und GuideManager.
@@ -67,6 +80,9 @@ type Service struct {
 	guides       sync.Map // Programmquelle → *guideChannels
 	failures     sync.Map // Adresse → Zeitpunkt des letzten Fehlers
 	listingLocks keyLocks
+	streams      streams
+	timers       timers
+	recordings   recordings
 
 	base context.Context
 	stop context.CancelFunc
@@ -80,7 +96,23 @@ func New(d Deps) *Service {
 		s.log = slog.Default()
 	}
 	s.base, s.stop = context.WithCancel(context.Background())
+	s.timers.wake = make(chan struct{}, 1)
 	return s
+}
+
+// Start nimmt den Aufnahmebetrieb auf. Was beim letzten Ende des Servers noch lief, geht sofort weiter.
+func (s *Service) Start() {
+	if s.Bus != nil {
+		event.On(s.Bus, func(e event.ConfigChanged) {
+			if strings.EqualFold(e.Key, "livetv") && s.base.Err() == nil {
+				s.wg.Go(func() { s.recordingFolders(s.base) })
+			}
+		})
+	}
+	s.wg.Go(func() {
+		s.recordingFolders(s.base)
+		s.schedule()
+	})
 }
 
 // Close beendet Ströme und Aufnahmen.

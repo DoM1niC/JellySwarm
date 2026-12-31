@@ -52,6 +52,9 @@ func (s *Service) RefreshGuide(ctx context.Context, progress func(float64)) erro
 	if progress == nil {
 		progress = func(float64) {}
 	}
+	if s.Library != nil {
+		s.recordingFolders(ctx)
+	}
 	s.followDevices(ctx)
 	view, err := s.View(ctx)
 	if err != nil {
@@ -105,6 +108,9 @@ func (s *Service) RefreshGuide(ctx context.Context, progress func(float64)) erro
 			}
 			removed += n
 		}
+	}
+	if err := s.refreshTimers(ctx); err != nil {
+		return err
 	}
 	s.log.Info("Programm aktualisiert", "sender", len(channels), "tage", days, "neu", added, "geändert", changed, "entfernt", removed, "vollständig", complete)
 	progress(100)

@@ -55,7 +55,7 @@ func testService(t testing.TB) *Service {
 	if err := st.Save(t.Context(), view); err != nil {
 		t.Fatal(err)
 	}
-	s := New(Deps{Config: k, Store: st, Bus: &event.Bus{}, Log: slog.New(slog.DiscardHandler), Version: "12.4.0",
+	s := New(Deps{Config: k, Store: st, Bus: &event.Bus{}, Log: slog.New(slog.NewTextHandler(t.Output(), nil)), Version: "12.4.0",
 		View: func(context.Context) (*store.Item, error) { return view, nil }})
 	t.Cleanup(s.Close)
 	return s

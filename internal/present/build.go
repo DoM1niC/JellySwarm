@@ -56,7 +56,7 @@ func (b *batch) build(d *dto.BaseItemDto, i *store.Item) error {
 	}
 	h := hashes{}
 	d.ImageBlurHashes = h
-	if !i.ChannelID.IsEmpty() {
+	if fromChannel(i) {
 		d.SourceType = "Channel"
 	}
 	if o.has(dto.ItemFieldsPeople) {
@@ -109,6 +109,18 @@ func (b *batch) build(d *dto.BaseItemDto, i *store.Item) error {
 	if i.IsAudio() {
 		d.HasLyrics = dto.P(b.lyrics[i.ID])
 	}
+	switch i.Kind {
+	case dto.BaseItemKindLiveTvChannel:
+		b.channel(d, i)
+	case dto.BaseItemKindLiveTvProgram:
+		if err := b.program(d, i); err != nil {
+			return err
+		}
+	default:
+		if err := b.recording(d, i); err != nil {
+			return err
+		}
+	}
 	if o.has(dto.ItemFieldsItemCounts) && hasNameCounts(i.Kind) {
 		c := b.names[i.ID]
 		d.AlbumCount, d.ArtistCount, d.EpisodeCount, d.MovieCount = &c.AlbumCount, &c.ArtistCount, &c.EpisodeCount, &c.MovieCount
@@ -116,6 +128,11 @@ func (b *batch) build(d *dto.BaseItemDto, i *store.Item) error {
 		d.ChildCount = dto.P(c.AlbumCount + c.ArtistCount + c.EpisodeCount + c.MovieCount + c.MusicVideoCount + c.ProgramCount + c.SeriesCount + c.SongCount + c.TrailerCount + c.BookCount + c.BoxSetCount)
 	}
 	return nil
+}
+
+// fromChannel meldet Einträge aus Internetkanälen (SourceType.Channel); eine Sendung im Fernsehen ist keiner.
+func fromChannel(i *store.Item) bool {
+	return !i.ChannelID.IsEmpty() && i.Kind != dto.BaseItemKindLiveTvProgram
 }
 
 // singleContainer: von „mov,mp4,m4a“ bleibt die Endung der Datei, sonst der erste Teil.
@@ -341,7 +358,7 @@ func (b *batch) basics(d *dto.BaseItemDto, i *store.Item, h hashes) error {
 		d.IsHD = dto.P(true)
 	}
 	d.ChannelId = &i.ChannelID
-	if !i.ChannelID.IsEmpty() {
+	if fromChannel(i) {
 		k, err := b.get(i.ChannelID)
 		if err != nil {
 			return err

@@ -16,13 +16,14 @@ import (
 
 // Options entspricht DtoOptions: welche Felder eine Antwort enthält.
 type Options struct {
-	Fields         []dto.ItemFields // zusätzliche Felder
-	All            bool             // alle Felder, wie bei einem einzelnen Eintrag
-	NoImages       bool
-	ImageTypes     []dto.ImageType // leer = alle
-	ImageTypeLimit *int            // je Art, nil = unbegrenzt
-	NoUserData     bool
-	Counted        *store.Query // bei Listen von Genres, Studios usw.: der Bereich, in dem ItemCounts zählt
+	Fields           []dto.ItemFields // zusätzliche Felder
+	All              bool             // alle Felder, wie bei einem einzelnen Eintrag
+	NoImages         bool
+	ImageTypes       []dto.ImageType // leer = alle
+	ImageTypeLimit   *int            // je Art, nil = unbegrenzt
+	NoUserData       bool
+	NoCurrentProgram bool         // bei Sendern: ohne die laufende Sendung
+	Counted          *store.Query // bei Listen von Genres, Studios usw.: der Bereich, in dem ItemCounts zählt
 }
 
 // Full sind alle Felder (DtoOptions des Originals ohne Angaben).
@@ -54,7 +55,8 @@ type Service struct {
 	Library  *library.Service
 	ServerID string
 	Log      *slog.Logger
-	Trakt    bool // Verweise auf trakt.tv, wie sie das Trakt-Plugin ergänzt
+	LiveTV   LiveTV // nil = ohne
+	Trakt    bool   // Verweise auf trakt.tv, wie sie das Trakt-Plugin ergänzt
 	// Scope liefert die obersten Ordner, die ein Benutzer sehen darf; api.New setzt es.
 	Scope func(context.Context, *store.User) ([]dto.ID, error)
 }

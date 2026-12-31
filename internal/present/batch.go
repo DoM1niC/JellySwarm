@@ -40,7 +40,8 @@ type batch struct {
 	chapters map[dto.ID][]store.Chapter
 	trick    map[dto.ID]map[int]dto.TrickplayInfoDto
 	lyrics   map[dto.ID]bool
-	albums   map[string]dto.ID // Musikvideos: Album nach Namen
+	albums   map[string]dto.ID           // Musikvideos: Album nach Namen
+	current  map[dto.ID]*dto.BaseItemDto // Sender: was gerade läuft
 }
 
 // Bilder und Anbieter-Kennungen reichen für verwandte Einträge.
@@ -106,7 +107,7 @@ func (b *batch) load() error {
 	// Verwandte Einträge ebenenweise: Staffel → Serie, Lied → Album → Künstler.
 	var ids []dto.ID
 	for _, i := range b.items {
-		ids = append(ids, firstParent(i))
+		ids = append(ids, firstParent(i), i.ChannelID)
 		if i.Is(dto.BaseItemKindEpisode, dto.BaseItemKindSeason) {
 			ids = append(ids, i.SeriesID, i.SeasonID)
 		}
@@ -130,6 +131,9 @@ func (b *batch) load() error {
 	}
 
 	if err := b.loadUserData(); err != nil {
+		return err
+	}
+	if err := b.loadPrograms(); err != nil {
 		return err
 	}
 	if err := b.loadArtists(); err != nil {

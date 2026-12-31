@@ -113,6 +113,12 @@ type SubtitleFailed struct {
 	Err      error
 }
 
+// LiveTV meldet eine angelegte oder abgesagte Aufnahme. Kind ist TimerCreated, TimerCancelled, SeriesTimerCreated oder SeriesTimerCancelled.
+type LiveTV struct {
+	Kind, Timer string
+	Program     *dto.ID
+}
+
 // ConfigChanged meldet eine gespeicherte Konfiguration.
 type ConfigChanged struct{ Key string }
 
