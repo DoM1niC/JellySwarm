@@ -132,7 +132,7 @@ func TestLiveTvEmpty(t *testing.T) {
 		t.Error(g)
 	}
 	var d dto.SeriesTimerInfoDto
-	if e.do(200, "GET", "/LiveTv/Timers/Defaults", e.guest, "", &d); d.Type != "SeriesTimer" || d.Id != "" || len(d.Days) != 7 || dto.V(d.DayPattern) != dto.DayPatternDaily || !d.RecordAnyTime || d.ServiceName != "Emby" {
+	if e.do(200, "GET", "/LiveTv/Timers/Defaults", e.guest, "", &d); d.Type != "SeriesTimer" || d.Id != "eb075d6a62e2edc6b764a304633d33c0" || len(d.Days) != 7 || dto.V(d.DayPattern) != dto.DayPatternDaily || !d.RecordAnyTime || d.ServiceName != "Emby" {
 		t.Error(d)
 	}
 	id := dto.NewID().String()
@@ -341,4 +341,64 @@ func TestLiveTvPlayback(t *testing.T) {
 	}
 	e.do(204, "POST", "/LiveStreams/Close?liveStreamId="+q.LiveStreamId, e.admin, nil)
 	e.do(200, "POST", "/Items/"+l[1].Id.String()+"/PlaybackInfo", e.admin, `{"AutoOpenLiveStream":true}`)
+}
+
+// Eine laufende Aufnahme lässt sich von Anfang an sehen; danach ist sie ein gewöhnlicher Titel.
+func TestLiveTvRecording(t *testing.T) {
+	t.Parallel()
+	e := liveServer(t)
+	l := e.setUp(testTuner(t))
+	e.LiveTV.Start()
+	var d dto.SeriesTimerInfoDto
+	b := e.do(200, "GET", "/LiveTv/Timers/Defaults?programId="+l[0].CurrentProgram.Id.String(), e.admin, "", &d)
+	e.do(204, "POST", "/LiveTv/Timers", e.admin, b)
+	var path, id string
+	for range 100 {
+		if p := e.LiveTV.RecordingPaths(); len(p) == 1 {
+			path = p[0]
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if path == "" {
+		t.Fatal("nichts aufgenommen")
+	}
+	var x dto.TimerInfoDtoQueryResult
+	if e.do(200, "GET", "/LiveTv/Timers?isActive=true", e.guest, "", &x); len(x.Items) != 1 || x.Items[0].Status != dto.RecordingStatusInProgress {
+		t.Fatal(x)
+	}
+	var r dto.BaseItemDtoQueryResult
+	for range 200 {
+		if e.do(200, "GET", "/LiveTv/Recordings?isInProgress=true", e.guest, "", &r); len(r.Items) == 1 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(r.Items) != 1 || r.Items[0].Type != dto.BaseItemKindRecording || r.Items[0].TimerId != x.Items[0].Id || r.Items[0].ChannelName != "Eins" {
+		t.Fatalf("%+v", r.Items)
+	}
+	id = r.Items[0].Id.String()
+	e.do(409, "DELETE", "/LiveTv/Recordings/"+id, e.admin, nil)
+	var a dto.PlaybackInfoResponse
+	if s := e.do(200, "GET", "/Items/"+id+"/PlaybackInfo", e.guest, "", &a); len(a.MediaSources) != 1 || !a.MediaSources[0].IsInfiniteStream || a.MediaSources[0].Id != id || a.MediaSources[0].RequiresOpening || strings.Contains(s, path) {
+		t.Errorf("%s", s)
+	}
+	e.do(204, "DELETE", "/LiveTv/Timers/"+x.Items[0].Id, e.admin, nil)
+	for range 100 {
+		if len(e.LiveTV.RecordingPaths()) == 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if st, err := os.Stat(path); err != nil || st.Size() < 188*50 {
+		t.Error(st, err)
+	}
+	if e.do(200, "GET", "/Items/"+id+"/PlaybackInfo", e.guest, "", &a); a.MediaSources[0].IsInfiniteStream {
+		t.Error("läuft noch")
+	}
+	e.do(204, "DELETE", "/LiveTv/Recordings/"+id, e.admin, nil)
+	e.do(404, "GET", "/LiveTv/Recordings/"+id, e.admin, nil)
+	if _, err := os.Stat(path); err != nil { // wie im Original; die Datei löscht DELETE /Items/…
+		t.Error(err)
+	}
 }

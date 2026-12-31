@@ -120,7 +120,7 @@ func (s *Service) RefreshGuide(ctx context.Context, progress func(float64)) erro
 func setImage(i *store.Item, t dto.ImageType, address string) {
 	i.Images = slices.DeleteFunc(i.Images, func(b store.Image) bool { return b.Type == t })
 	if !blank(address) {
-		i.Images = append(i.Images, store.Image{Type: t, Path: address})
+		i.Images = append(i.Images, store.Image{Type: t, Path: address, DateModified: dto.Now()}) // die Kennung des Bildes hängt am Datum
 	}
 }
 

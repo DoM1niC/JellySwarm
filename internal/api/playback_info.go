@@ -80,7 +80,7 @@ func (s *Server) answerPlaybackInfo(c *Ctx, in dto.PlaybackInfoDto, userID dto.I
 		}
 		return c.JSON(a)
 	}
-	if in.LiveStreamId = strings.TrimSpace(in.LiveStreamId); in.LiveStreamId != "" || i.Kind == dto.BaseItemKindLiveTvChannel {
+	if in.LiveStreamId = strings.TrimSpace(in.LiveStreamId); in.LiveStreamId != "" || s.live(i) {
 		return s.livePlaybackInfo(c, i, u, &in)
 	}
 	l, err := s.playbackSources(c.R.Context(), i, u, in.MediaSourceId)
@@ -112,7 +112,7 @@ func (s *Server) playbackSources(ctx context.Context, i *store.Item, u *store.Us
 	if !media.Playable(i) {
 		return nil, Bad("")
 	}
-	if i.Kind == dto.BaseItemKindLiveTvChannel { // nur für /Audio/…/universal; PlaybackInfo hat dafür livePlaybackInfo
+	if s.live(i) { // nur für /Audio/…/universal; PlaybackInfo hat dafür livePlaybackInfo
 		q, err := s.channelSources(ctx, i)
 		for n := range q {
 			q[n].SupportsDirectPlay = false // die Adresse des Tuners bekommt kein Client

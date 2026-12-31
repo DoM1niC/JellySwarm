@@ -116,7 +116,7 @@ var manifests = []string{".m3u8", ".m3u", ".mpd"}
 func (m m3uTuner) source(t *dto.TunerHostInfo, c *Channel) dto.MediaSourceInfo {
 	q := newSource()
 	q.Id, q.Path, q.Protocol = md5(c.Path), c.Path, media.Protocol(c.Path)
-	q.MediaStreams = []dto.MediaStream{{Type: dto.MediaStreamTypeVideo, Index: -1, IsInterlaced: true}, {Type: dto.MediaStreamTypeAudio, Index: -1}}
+	q.MediaStreams = []dto.MediaStream{{Type: dto.MediaStreamTypeVideo, Index: -1, IsInterlaced: true, VideoRange: dto.VideoRangeSDR, VideoRangeType: dto.VideoRangeTypeSDR, DisplayTitle: "SDR"}, {Type: dto.MediaStreamTypeAudio, Index: -1}}
 	q.RequiresLooping, q.ReadAtNativeFramerate, q.IgnoreDts = t.EnableStreamLooping, t.ReadAtNativeFramerate, t.IgnoreDts
 	q.SupportsDirectStream = !t.EnableStreamLooping
 	q.SupportsDirectPlay = q.SupportsDirectStream && t.TunerCount == 0 && !slices.Contains(manifests, extension(c.Path))

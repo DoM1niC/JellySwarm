@@ -40,6 +40,8 @@ type recording struct {
 	path    string // leer, bis die Datei angelegt ist
 	stopped bool   // vom Benutzer beendet
 	cancel  context.CancelFunc
+	probed  sync.Mutex
+	source  *dto.MediaSourceInfo // für Zuschauer, sobald die Spuren bekannt sind
 }
 
 var addresses = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s'"]+`)
@@ -95,6 +97,38 @@ func (s *Service) Recording(path string) *present.Recording {
 		return p
 	}
 	return nil
+}
+
+// RecordingSource ist die Quelle für alle, die eine laufende Aufnahme von Anfang an sehen wollen (GetRecordingStreamMediaSources). nil heißt, in diese
+// Datei nimmt gerade niemand auf.
+func (s *Service) RecordingSource(ctx context.Context, i *store.Item) *dto.MediaSourceInfo {
+	s.recordings.mu.Lock()
+	var r *recording
+	for _, x := range s.recordings.active {
+		if x.path != "" && x.path == i.Path && !x.stopped {
+			r = x
+		}
+	}
+	s.recordings.mu.Unlock()
+	if r == nil {
+		return nil
+	}
+	r.probed.Lock()
+	defer r.probed.Unlock()
+	if r.source == nil {
+		q := newSource()
+		q.Id, q.Name, q.Path, q.Protocol = i.ID.String(), i.Name, i.Path, dto.MediaProtocolFile // im Original die Kennung des Timers, die kein Client kennt
+		q.EncoderPath, q.EncoderProtocol = s.localURL()+"/LiveTv/LiveRecordings/"+r.timer.ID+"/stream", dto.P(dto.MediaProtocolHttp)
+		q.RequiresOpening, q.RequiresClosing, q.SupportsDirectPlay, q.SupportsDirectStream, q.BufferMs, q.IgnoreDts, q.IgnoreIndex = false, false, false, true, dto.P(0), true, true
+		s.examine(ctx, &q, r.timer.ID, "")
+		if len(q.MediaStreams) == 0 {
+			return &q // vielleicht steht noch zu wenig in der Datei
+		}
+		r.source = &q
+	}
+	q := *r.source
+	q.MediaStreams = slices.Clone(q.MediaStreams)
+	return &q
 }
 
 // RecordingPaths sind die Dateien aller laufenden Aufnahmen.

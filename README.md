@@ -36,6 +36,12 @@ zeitlich begrenzen und löschen (Einstellungen → Statistik). Sie liegt in der 
 
 ![Statistik in der Verwaltung](docs/statistik.webp)
 
+## Live-TV
+Sender kommen aus M3U-Listen (Adresse oder Datei) und von HDHomeRun-Geräten, das Programm aus XMLTV (auch gzip). Eingerichtet wird beides unter `/admin/livetv`, dort lässt sich auch zuordnen, welcher Sender welches Programm bekommt;
+Aufnahmeordner, Vor- und Nachlauf stehen unter `/admin/settings/livetv`. `livetv.xml`, `timers.json`, `seriestimers.json` und die Einträge in der Datenbank sind dieselben wie beim Original.
+Mehrere Zuschauer eines Senders teilen sich einen Strom, auch mit einer Aufnahme. Adressen von Anbietern (oft mit Zugangsdaten) sehen nur Administratoren, Clients spielen immer über diesen Server.
+Sehen darf Live-TV, wer das Recht dazu hat; Aufnehmen ist ein eigenes Recht.
+
 ## Problemmeldungen
 In der neuen Oberfläche hat jeder Titel im Menü „…“ den Punkt „Problem melden“ (Bild, Ton, Untertitel, Wiedergabe, Angaben, fehlende Folge, Anderes), im Abspieler steht die laufende Stelle gleich dabei. Unter
 `/admin/reports` lassen sich Meldungen filtern, beantworten und erledigen; wie viele offen sind, steht im Menü. Antwort und Stand liest der Benutzer unter Einstellungen → Meldungen. Über die Schnittstelle:
@@ -138,5 +144,5 @@ Zurück zum Original, auf dem NAS (das Abbild `jellyfin/jellyfin:12.4` wird dabe
 - `/opt/jellyfin/instant/zurueck.sh /opt/jellyfin/backup-vor-instant-…` – mit dem Stand der Sicherung
 
 ## Was fehlt
-Live-TV-Empfänger, Installation von Plugins (.NET-Plugins laufen nicht; Trakt und Webhook daher ohne Funktion), SAML, Swagger-Seiten, Metriken, Metadaten aus OPF/ComicInfo/EPUB,
+Schedules Direct und Suche nach HDHomeRun-Geräten ohne HTTP, Installation von Plugins (.NET-Plugins laufen nicht; Trakt und Webhook daher ohne Funktion), SAML, Swagger-Seiten, Metriken, Metadaten aus OPF/ComicInfo/EPUB,
 EXIF-Angaben, Anlegen fehlender Folgen, ListenBrainz. Nicht getestet: DVD-/Blu-ray-Ordner, HEIC.

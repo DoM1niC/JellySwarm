@@ -18,6 +18,7 @@ import (
 type Options struct {
 	Fields           []dto.ItemFields // zusätzliche Felder
 	All              bool             // alle Felder, wie bei einem einzelnen Eintrag
+	Without          []dto.ItemFields // diese nie
 	NoImages         bool
 	ImageTypes       []dto.ImageType // leer = alle
 	ImageTypeLimit   *int            // je Art, nil = unbegrenzt
@@ -30,6 +31,9 @@ type Options struct {
 var Full = Options{All: true}
 
 func (o *Options) has(f dto.ItemFields) bool {
+	if slices.Contains(o.Without, f) {
+		return false
+	}
 	if o.All {
 		return f != dto.ItemFieldsSeasonUserData && f != dto.ItemFieldsRefreshState
 	}

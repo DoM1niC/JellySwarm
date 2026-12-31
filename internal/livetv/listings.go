@@ -440,7 +440,7 @@ func (s *Service) MappingOptions(ctx context.Context, id string) (*dto.ChannelMa
 
 // tunerMapping ist GetTunerChannelMapping.
 func tunerMapping(p *dto.ListingsProviderInfo, g *guideChannels, c *Channel) dto.TunerChannelMapping {
-	m := dto.TunerChannelMapping{Id: cmp.Or(c.TunerChannelID, c.ID), Name: c.Name}
+	m := dto.TunerChannelMapping{Id: c.ID, Name: c.Name}
 	if !blank(c.Number) {
 		m.Name = c.Number + " " + c.Name
 	}

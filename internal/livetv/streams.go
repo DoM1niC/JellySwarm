@@ -245,7 +245,7 @@ func (s *Service) openOn(ctx context.Context, x tunedChannel, i *store.Item, sou
 		defer close(l.ready)
 		ctx, cancel := context.WithTimeout(s.base, openTime)
 		defer cancel()
-		s.examine(ctx, l, q.OpenToken)
+		s.examine(ctx, &l.source, l.ID, q.OpenToken)
 	})
 	return l, nil
 }
@@ -283,15 +283,16 @@ func (s *Service) localURL() string {
 	return s.LocalURL()
 }
 
-// examine liest die Spuren aus (AddMediaInfoWithProbe). Das Ergebnis wird gemerkt, damit der Sender beim nächsten Mal sofort läuft.
-func (s *Service) examine(ctx context.Context, l *LiveStream, token string) {
-	q := &l.source
+// examine liest die Spuren aus (AddMediaInfoWithProbe). Mit token wird das Ergebnis gemerkt, damit der Sender beim nächsten Mal sofort läuft.
+func (s *Service) examine(ctx context.Context, q *dto.MediaSourceInfo, id, token string) {
 	if q.SupportsProbing && !slices.ContainsFunc(q.MediaStreams, func(t dto.MediaStream) bool { return t.Index != -1 }) && s.Probe != nil {
 		file := filepath.Join(s.Config.Cache(), "mediainfo", md5(token)+".json")
 		var m dto.MediaSourceInfo
-		b, err := os.ReadFile(file)
-		if err == nil {
-			err = json.Unmarshal(b, &m)
+		b, err := []byte(nil), os.ErrNotExist
+		if token != "" {
+			if b, err = os.ReadFile(file); err == nil {
+				err = json.Unmarshal(b, &m)
+			}
 		}
 		if err != nil || len(m.MediaStreams) == 0 {
 			q.AnalyzeDurationMs = dto.P(3000)
@@ -299,28 +300,35 @@ func (s *Service) examine(ctx context.Context, l *LiveStream, token string) {
 			var p *probe.Info
 			if p, err = s.Probe(ctx, q); err == nil && len(p.Streams) > 0 {
 				m = dto.MediaSourceInfo{Bitrate: p.Bitrate, Container: p.Container, MediaStreams: p.Streams, Size: p.Size, Timestamp: p.Timestamp, Video3DFormat: p.Video3DFormat, VideoType: p.VideoType}
-				if b, e := json.Marshal(&m); e == nil {
+				if b, e := json.Marshal(&m); e == nil && token != "" {
 					if e = config.WriteFile(file, b); e != nil {
 						s.log.Warn("Angaben zum Sender nicht gemerkt", "fehler", e)
 					}
 				}
-				s.log.Info("Sender ausgelesen", "quelle", l.ID, "dauer", time.Since(begin).Round(time.Millisecond))
+				s.log.Info("Sender ausgelesen", "quelle", id, "dauer", time.Since(begin).Round(time.Millisecond))
 			}
 		}
 		if err != nil {
-			s.log.Error("Sender lässt sich nicht auslesen", "quelle", l.ID, "fehler", err)
+			s.log.Error("Sender lässt sich nicht auslesen", "quelle", id, "fehler", err)
 		} else if len(m.MediaStreams) > 0 {
-			var t []dto.MediaStream
-			for _, typ := range []dto.MediaStreamType{dto.MediaStreamTypeVideo, dto.MediaStreamTypeAudio} {
-				if n := slices.IndexFunc(m.MediaStreams, func(x dto.MediaStream) bool { return x.Type == typ }); n >= 0 {
-					x := m.MediaStreams[n]
-					x.Index, x.Language = -1, "" // der Sender darf beides jederzeit ändern
-					t = append(t, x)
+			t := m.MediaStreams
+			first := func(typ dto.MediaStreamType) int { return slices.IndexFunc(m.MediaStreams, func(x dto.MediaStream) bool { return x.Type == typ }) }
+			if token != "" {
+				t = nil
+				for _, typ := range []dto.MediaStreamType{dto.MediaStreamTypeVideo, dto.MediaStreamTypeAudio} {
+					if n := first(typ); n >= 0 {
+						x := m.MediaStreams[n]
+						x.Index, x.Language = -1, "" // der Sender darf beides jederzeit ändern
+						t = append(t, x)
+					}
 				}
 			}
 			q.MediaStreams, q.Container, q.Formats = t, m.Container, nil
 			q.Size, q.Timestamp, q.Video3DFormat, q.VideoType = m.Size, m.Timestamp, m.Video3DFormat, m.VideoType
 			q.DefaultAudioStreamIndex, q.DefaultSubtitleStreamIndex, q.RunTimeTicks = nil, nil, nil
+			if n := first(dto.MediaStreamTypeAudio); n >= 0 && token == "" {
+				q.DefaultAudioStreamIndex = &t[n].Index
+			}
 		}
 	}
 	sum := 0

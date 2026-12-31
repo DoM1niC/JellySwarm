@@ -21,8 +21,19 @@ import (
 // Wiedergabe von Sendern: Ein Client fragt nach den Quellen, öffnet eine davon (LiveStreams/Open oder autoOpenLiveStream) und spielt den Strom
 // mit seiner LiveStreamId ab. Die Adresse beim Tuner bekommt er nie zu sehen, sie kann Zugangsdaten enthalten.
 
-// channelSources sind die noch ungeöffneten Quellen eines Senders. Ist kein Tuner mehr dafür da, gibt es keine.
+// live meldet, was keine feste Länge hat: Sender und Dateien, in die gerade aufgenommen wird.
+func (s *Server) live(i *store.Item) bool {
+	return i.Kind == dto.BaseItemKindLiveTvChannel || s.LiveTV != nil && i.Path != "" && s.LiveTV.Recording(i.Path) != nil
+}
+
+// channelSources sind die noch ungeöffneten Quellen eines Senders oder die einer laufenden Aufnahme. Ist kein Tuner mehr dafür da, gibt es keine.
 func (s *Server) channelSources(ctx context.Context, i *store.Item) ([]dto.MediaSourceInfo, error) {
+	if i.Kind != dto.BaseItemKindLiveTvChannel {
+		if q := s.LiveTV.RecordingSource(ctx, i); q != nil {
+			return []dto.MediaSourceInfo{*q}, nil
+		}
+		return nil, nil
+	}
 	l, err := s.LiveTV.Sources(ctx, i)
 	if err != nil && ctx.Err() == nil {
 		if !errors.Is(err, livetv.ErrNotFound) {
@@ -118,7 +129,7 @@ func (s *Server) sourcesFor(c *Ctx, i *store.Item, u *store.User, l []dto.MediaS
 	}
 	if in.DeviceProfile != nil {
 		r := stream.NewRequest(in)
-		r.PlaySessionID, r.IsLiveTvChannel = playSession, true
+		r.PlaySessionID, r.IsLiveTvChannel = playSession, i.Kind == dto.BaseItemKindLiveTvChannel
 		if out, _, err = s.decide(c, i, u, p, r, in.MaxStreamingBitrate); err != nil {
 			return nil, err
 		}
@@ -237,13 +248,17 @@ func (s *Server) liveRecordingFile(c *Ctx) error {
 	if !ok {
 		return ErrNotFound
 	}
-	return s.pumpLive(c, transcode.MimeType(path), func(ctx context.Context) (io.ReadCloser, error) {
+	return s.pumpLive(c, transcode.MimeType(path), follow(path, func() bool { _, ok := s.LiveTV.ActiveRecording(id); return ok }))
+}
+
+func follow(path string, running func() bool) func(context.Context) (io.ReadCloser, error) {
+	return func(ctx context.Context) (io.ReadCloser, error) {
 		f, err := os.Open(path)
 		if err != nil {
 			return nil, err
 		}
-		return &growing{File: f, ctx: ctx, running: func() bool { _, ok := s.LiveTV.ActiveRecording(id); return ok }}, nil
-	})
+		return &growing{File: f, ctx: ctx, running: running}, nil
+	}
 }
 
 func (s *Server) pumpLive(c *Ctx, contentType string, open func(context.Context) (io.ReadCloser, error)) error {

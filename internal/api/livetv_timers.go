@@ -318,7 +318,6 @@ func (s *Server) defaultTimer(c *Ctx) error {
 		return err
 	}
 	d := &l[0]
-	d.Id = ""
 	if p != nil {
 		d.Name, d.Overview, d.StartDate, d.EndDate, d.ChannelId, d.ProgramId, d.ExternalProgramId = p.Name, p.Overview, p.StartDate, p.EndDate, p.ChannelID, p.ID.String(), p.ExternalID
 		if x, err := s.Store.Item(ctx, p.ChannelID); err != nil {

@@ -575,6 +575,9 @@ func aspectRatio(i *store.Item) *float64 {
 			return dto.P(float64(g.Width) / float64(g.Height))
 		}
 	}
+	if i.Kind == dto.BaseItemKindLiveTvChannel { // Logos haben jede Form, und noch hat sie niemand geholt
+		return nil
+	}
 	return dto.P(defaultAspectRatio(i))
 }
 

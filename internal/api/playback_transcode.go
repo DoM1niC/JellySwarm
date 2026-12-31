@@ -117,8 +117,12 @@ func (s *Server) streamSource(ctx context.Context, id dto.ID, mediaSourceID, liv
 		return nil, transcode.ErrBadRequest
 	}
 	var l []dto.MediaSourceInfo
-	if i.Kind != dto.BaseItemKindLiveTvChannel {
+	if !s.live(i) {
 		l, err = s.Media.LocalSources(ctx, i, u)
+	} else if i.Kind != dto.BaseItemKindLiveTvChannel {
+		if l, err = s.channelSources(ctx, i); err == nil && len(l) == 1 {
+			return &transcode.Source{Info: l[0], Video: true, Open: follow(i.Path, func() bool { return s.live(i) })}, nil
+		}
 	} else if v.c == nil || u == nil && !v.c.Auth.IsAPIKey {
 		return nil, transcode.ErrNotFound // einen Tuner belegt nur, wer angemeldet ist
 	} else {

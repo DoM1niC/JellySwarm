@@ -140,7 +140,7 @@ func (h hdHomeRun) source(t *dto.TunerHostInfo, c *Channel, profile string) (dto
 		return dto.MediaSourceInfo{}, err
 	}
 	hd := c.IsHD == nil || *c.IsHD
-	v := dto.MediaStream{Type: dto.MediaStreamTypeVideo, Index: -1, IsInterlaced: true, Codec: c.VideoCodec, BitRate: dto.P(2_000_000)}
+	v := dto.MediaStream{Type: dto.MediaStreamTypeVideo, Index: -1, IsInterlaced: true, VideoRange: dto.VideoRangeSDR, VideoRangeType: dto.VideoRangeTypeSDR, Codec: c.VideoCodec, BitRate: dto.P(2_000_000)}
 	a := dto.MediaStream{Type: dto.MediaStreamTypeAudio, Index: -1, Codec: c.AudioCodec, BitRate: dto.P(192_000)}
 	if hd {
 		v.BitRate, a.BitRate = dto.P(15_000_000), dto.P(448_000)

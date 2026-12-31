@@ -25,7 +25,15 @@ type Recording struct {
 	IsRepeat, IsMovie, IsSeries, IsSports, IsLive, IsNews, IsKids, IsPremiere bool
 }
 
-func tagged(i *store.Item, tag string) *bool { return dto.P(slices.Contains(i.Tags, tag)) }
+// only lässt ein Merkmal weg, das nicht zutrifft; das Original macht das bei Sendungen auch so.
+func only(v bool) *bool {
+	if !v {
+		return nil
+	}
+	return &v
+}
+
+func tagged(i *store.Item, tag string) *bool { return only(slices.Contains(i.Tags, tag)) }
 
 // loadPrograms sucht zu jedem Sender, was gerade läuft.
 func (b *batch) loadPrograms() error {
@@ -55,7 +63,9 @@ func (b *batch) loadPrograms() error {
 		seen[i.ChannelID] = true
 		return d
 	})
-	d, err := b.p.Items(b.ctx, l, b.u, *b.o)
+	o := *b.o
+	o.Without = []dto.ItemFields{dto.ItemFieldsCanDelete, dto.ItemFieldsCanDownload, dto.ItemFieldsDisplayPreferencesId, dto.ItemFieldsEtag}
+	d, err := b.p.Items(b.ctx, l, b.u, o)
 	b.current = make(map[dto.ID]*dto.BaseItemDto, len(d))
 	for n := range d {
 		b.current[l[n].ChannelID] = &d[n]
@@ -78,7 +88,7 @@ func (b *batch) channel(d *dto.BaseItemDto, i *store.Item) {
 func (b *batch) program(d *dto.BaseItemDto, i *store.Item) error {
 	d.Type = dto.BaseItemKindProgram
 	d.StartDate, d.EpisodeTitle = i.StartDate.Ptr(), i.EpisodeTitle
-	d.IsRepeat, d.IsMovie, d.IsSeries = &i.IsRepeat, &i.IsMovie, &i.IsSeries
+	d.IsRepeat, d.IsMovie, d.IsSeries = only(i.IsRepeat), only(i.IsMovie), only(i.IsSeries)
 	d.IsSports, d.IsLive, d.IsNews, d.IsKids, d.IsPremiere = tagged(i, "Sports"), tagged(i, "Live"), tagged(i, "News"), tagged(i, "Kids"), tagged(i, "Premiere")
 	if picture := b.o.has(dto.ItemFieldsChannelImage); picture || b.o.has(dto.ItemFieldsChannelInfo) {
 		c, err := b.get(i.ChannelID)
