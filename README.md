@@ -58,6 +58,7 @@ Sender kommen aus M3U-Listen (Adresse oder Datei) und von HDHomeRun-Geräten, da
 Aufnahmeordner, Vor- und Nachlauf stehen unter `/admin/settings/livetv`. `livetv.xml`, `timers.json`, `seriestimers.json` und die Einträge in der Datenbank sind dieselben wie beim Original.
 Mehrere Zuschauer eines Senders teilen sich einen Strom, auch mit einer Aufnahme. Adressen von Anbietern (oft mit Zugangsdaten) sehen nur Administratoren, Clients spielen immer über diesen Server.
 Sehen darf Live-TV, wer das Recht dazu hat; Aufnehmen ist ein eigenes Recht.
+Aufnahmen gehören in einen eigenen Ordner, nicht in eine vorhandene Serienbibliothek: Die Regel „nur die letzten n Folgen behalten“ löscht wie beim Original ältere Folgen im ganzen Ordner der Serie.
 
 ## Problemmeldungen
 In der neuen Oberfläche hat jeder Titel im Menü „…“ den Punkt „Problem melden“ (Bild, Ton, Untertitel, Wiedergabe, Angaben, fehlende Folge, Anderes), im Abspieler steht die laufende Stelle gleich dabei. Unter

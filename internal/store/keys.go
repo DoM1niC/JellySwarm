@@ -58,7 +58,11 @@ func padDigits(s string) string {
 		b.WriteString(string(r[i:j]))
 		i = j
 	}
-	return RemoveDiacritics(b.String())
+	n := RemoveDiacritics(b.String())
+	if strings.IndexFunc(n, func(r rune) bool { return r > unicode.MaxASCII }) >= 0 {
+		return transliterate(n)
+	}
+	return n
 }
 
 // SortNameOf berechnet den Sortiernamen eines Eintrags wie die Klassen des Originals.
