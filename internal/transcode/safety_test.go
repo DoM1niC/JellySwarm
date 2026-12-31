@@ -2,11 +2,14 @@ package transcode
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +204,101 @@ func TestRedact(t *testing.T) {
 	}
 }
 
+func TestAdmit(t *testing.T) {
+	t.Parallel()
+	s := testService(t, Deps{})
+	add := func(o owner, active int, age time.Duration) *Job {
+		j := testJob()
+		j.owner, j.active, j.lastPing, j.Path = &o, active, time.Now().Add(-age), "/gibt/es/nicht"
+		s.jobs = append(s.jobs, j)
+		return j
+	}
+	try := func(o owner) error {
+		err := s.admit(&o)
+		s.started(&o)
+		return err
+	}
+	// Dreißig Zuschauer eines verbundenen Servers, alle über einen Zugang
+	for n := range 30 {
+		o := owner{user: "a", device: itoa(n)}
+		if err := try(o); err != nil {
+			t.Fatal(n, err)
+		}
+		add(o, 1, 0)
+	}
+	// Ein Gerät, das schnell umschaltet: Der am längsten ungenutzte Lauf weicht
+	tv := owner{user: "b", device: "tv"}
+	var l []*Job
+	for n := range maxPerDevice {
+		l = append(l, add(tv, 0, time.Duration(n)*time.Second))
+	}
+	if err := try(tv); err != nil || slices.Contains(s.jobs, l[maxPerDevice-1]) || !slices.Contains(s.jobs, l[0]) {
+		t.Error("der älteste Lauf ist nicht gewichen", err)
+	}
+	if err := try(owner{user: "b", device: "handy"}); err != nil {
+		t.Error("anderes Gerät:", err)
+	}
+	for range 2 {
+		add(tv, 1, 0)
+	}
+	close(l[0].done) // fertig, zählt nicht mehr
+	if err := try(tv); err != nil {
+		t.Error("fertiger Lauf zählt mit:", err)
+	}
+	// Ohne Anmeldung
+	for n := range maxWithoutSignIn {
+		o := owner{device: itoa(n), address: itoa(n / 2)}
+		if err := try(o); err != nil {
+			t.Fatal(n, err)
+		}
+		add(o, 1, 0)
+		if err := try(owner{address: "0"}); n > 0 && !errors.Is(err, errBusy) {
+			t.Error("dritter Lauf einer Adresse:", err)
+		}
+	}
+	if err := try(owner{address: "9"}); !errors.Is(err, errBusy) {
+		t.Error("Gesamtzahl ohne Anmeldung:", err)
+	}
+	if err := try(owner{user: "c"}); err != nil {
+		t.Error("angemeldet:", err)
+	}
+	w := httptest.NewRecorder()
+	if s.fail(w, httptest.NewRequest("GET", "/", nil), errBusy); w.Code != 503 || w.Header().Get("Retry-After") == "" {
+		t.Error(w.Code, w.Header())
+	}
+	s.jobs = nil
+}
+
+// Kommt ffmpeg nach einem Sprung nicht in Gang, bleiben die Abschnitte davor nicht liegen.
+func TestFailedRestart(t *testing.T) {
+	t.Parallel()
+	s := testService(t, Deps{Source: func(context.Context, dto.ID, string, string) (*Source, error) {
+		return &Source{Video: true, Info: dto.MediaSourceInfo{Id: "1", Path: "/x.mkv", Container: "mkv", Protocol: dto.MediaProtocolFile, RunTimeTicks: dto.P(int64(600 * dto.TicksPerSecond)),
+			MediaStreams: []dto.MediaStream{{Type: dto.MediaStreamTypeVideo, Codec: "h264", Width: dto.P(320), Height: dto.P(180)}}}}, nil
+	}})
+	r := httptest.NewRequest("GET", "/Videos/x/hls1/main/90.ts?VideoCodec=h264&SegmentContainer=ts&DeviceId=d&PlaySessionId=p", nil)
+	x, err := s.hlsSession(r, dto.NewID(), false, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := trimExt(x.st.OutputFilePath) + ".m3u8"
+	for n := range 3 {
+		if err := os.WriteFile(segmentPath(list, "ts", n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.segment(t.Context(), x, 90); err == nil {
+		t.Fatal("kein Fehler")
+	}
+	if l := outputFiles(list); len(l) != 0 {
+		t.Error("übrig:", l)
+	}
+}
+
+type endless struct{}
+
+func (endless) Read(b []byte) (int, error) { return len(b), nil }
+
 func TestPump(t *testing.T) {
 	t.Parallel()
 	s := testService(t, Deps{})
@@ -223,8 +321,29 @@ func TestPump(t *testing.T) {
 		close(j.done)
 	}()
 	w := httptest.NewRecorder()
-	s.pump(w, httptest.NewRequest("GET", "/", nil), r, j)
+	s.pump(w, httptest.NewRequest("GET", "/", nil), r, j, 0)
 	if w.Body.String() != "eins zwei drei" || j.downloaded != 14 {
 		t.Errorf("%q %d", w.Body, j.downloaded)
+	}
+
+	// Ein Client, der nichts mehr abnimmt, wird bei Live-Streams getrennt
+	if writeWait(&State{MediaSource: &dto.MediaSourceInfo{IsInfiniteStream: true}}) != 0 || writeWait(&State{MediaSource: &dto.MediaSourceInfo{LiveStreamId: "1"}}) != 2*time.Minute {
+		t.Error("Frist falsch")
+	}
+	done := make(chan struct{})
+	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		s.pump(w, r, endless{}, nil, 200*time.Millisecond)
+	}))
+	defer h.Close()
+	res, err := http.Get(h.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Error("angehaltener Client hält den Stream")
 	}
 }

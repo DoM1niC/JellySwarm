@@ -1,6 +1,7 @@
 package transcode
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +32,9 @@ type Source struct {
 // Access beschreibt den Anfragenden, soweit es hier darauf ankommt.
 type Access struct {
 	Token              string // für Adressen in Playlists
+	User               string // wem Umwandlungen angerechnet werden; leer ohne Anmeldung
+	Device             string // falls die Anfrage selbst kein Gerät nennt
+	Address            string // Netzadresse, zählt nur ohne Anmeldung
 	Local              bool   // Anfrage aus dem Heimnetz
 	NoVideoTranscoding bool   // Recht EnableVideoPlaybackTranscoding fehlt
 	NoAudioTranscoding bool   // Recht EnableAudioPlaybackTranscoding fehlt
@@ -110,7 +114,7 @@ func (s *Service) dir() string { return filepath.Clean(s.d.TranscodeDir()) }
 
 func (s *Service) access(r *http.Request) Access {
 	if s.d.Access == nil {
-		return Access{}
+		return Access{User: "?"}
 	}
 	return s.d.Access(r)
 }
@@ -380,13 +384,28 @@ func (s *Service) writeConcat(ctx context.Context, x *session, path string) erro
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
-// run startet ffmpeg für x.
+// run startet ffmpeg für x. path muss gesperrt sein. Gelingt es nicht, verschwindet auch, was ein früherer Lauf dort hinterlassen hat: Es gehört dann
+// zu keinem Lauf mehr und bliebe sonst bis zum nächsten Start liegen.
 func (s *Service) run(ctx context.Context, x *session, path string, args func() string) (*Job, error) {
+	j, err := s.tryRun(ctx, x, path, args)
+	if err != nil {
+		s.deleteOutput(&Job{Path: path, Type: x.st.Type})
+	}
+	return j, err
+}
+
+func (s *Service) tryRun(ctx context.Context, x *session, path string, args func() string) (*Job, error) {
+	o := &owner{user: x.acc.User, device: cmp.Or(x.st.Req.DeviceID, x.acc.Device), address: x.acc.Address}
+	if err := s.admit(o); err != nil {
+		s.release(x.st)
+		return nil, err
+	}
+	defer s.started(o)
 	if err := s.prepare(ctx, x, path); err != nil {
 		s.release(x.st)
 		return nil, err
 	}
-	return s.start(ctx, x.st, x.src, x.h.Env(x.st), args(), path)
+	return s.start(ctx, x.st, x.src, o, x.h.Env(x.st), args(), path)
 }
 
 // fail beantwortet Fehler wie ExceptionMiddleware.
@@ -400,6 +419,9 @@ func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, ErrBadRequest):
 		code = http.StatusBadRequest
+	case errors.Is(err, errBusy):
+		code = http.StatusServiceUnavailable
+		w.Header().Set("Retry-After", "10")
 	}
 	s.log.Error("Anfrage gescheitert", "pfad", r.URL.Path, "fehler", err)
 	http.Error(w, "Error processing request.", code)

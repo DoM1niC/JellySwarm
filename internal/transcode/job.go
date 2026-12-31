@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,8 +35,9 @@ type Job struct {
 	DeviceID      string
 	Source        *Source
 
-	log  *slog.Logger
-	done chan struct{} // geschlossen, sobald ffmpeg beendet ist
+	owner *owner
+	log   *slog.Logger
+	done  chan struct{} // geschlossen, sobald ffmpeg beendet ist
 
 	mu          sync.Mutex
 	proc        *os.Process
@@ -181,7 +183,9 @@ type Manager struct {
 	mu    sync.Mutex
 	jobs  []*Job
 	locks map[string]*pathLock
-	bg    sync.WaitGroup
+	// starting sind zugelassene Läufe, deren ffmpeg noch nicht läuft
+	starting map[*owner]bool
+	bg       sync.WaitGroup
 
 	hlsPing, progressivePing, deleteDelay time.Duration // in Tests kürzer
 }
@@ -192,8 +196,79 @@ type pathLock struct {
 }
 
 func newManager(d *Deps, log *slog.Logger) *Manager {
-	return &Manager{d: d, log: log, locks: map[string]*pathLock{}, hlsPing: time.Minute, progressivePing: 10 * time.Second,
-		deleteDelay: 1500 * time.Millisecond}
+	return &Manager{d: d, log: log, locks: map[string]*pathLock{}, starting: map[*owner]bool{}, hlsPing: time.Minute,
+		progressivePing: 10 * time.Second, deleteDelay: 1500 * time.Millisecond}
+}
+
+// owner ist, wem ein Lauf angerechnet wird.
+type owner struct{ user, device, address string }
+
+// So viele Umwandlungen laufen höchstens gleichzeitig. Angemeldete stoßen im Alltag nie daran; ein verbundener Server zählt mit allen seinen
+// Zuschauern als ein Benutzer. Ohne Anmeldung lässt das Original nur /stream zu, und Clients schicken ihren Zugang auch dort mit.
+const (
+	maxPerDevice     = 6
+	maxPerUser       = 40
+	maxPerAddress    = 2
+	maxWithoutSignIn = 6
+)
+
+var errBusy = errors.New("zu viele Umwandlungen gleichzeitig")
+
+// admit lässt einen Lauf zu oder liefert errBusy. Vorher weicht der Lauf desselben Geräts, ohne Anmeldung derselben Adresse, der am längsten nicht mehr
+// abgerufen wurde und gerade keinen Leser hat; braucht ihn doch noch jemand, startet er neu. Nach dem Start ist started aufzurufen.
+func (m *Manager) admit(o *owner) error {
+	m.mu.Lock()
+	var idle *Job
+	var since time.Time
+	user, same := 0, 0
+	count := func(x *owner) (mine bool) {
+		if x == nil || x.user != o.user {
+			return false
+		}
+		user++
+		if mine = o.user == "" && x.address == o.address || o.user != "" && o.device != "" && eq(x.device, o.device); mine {
+			same++
+		}
+		return mine
+	}
+	for x := range m.starting {
+		count(x)
+	}
+	for _, j := range m.jobs {
+		if j.exited() || !count(j.owner) {
+			continue
+		}
+		j.mu.Lock()
+		if j.active <= 0 && (idle == nil || j.lastPing.Before(since)) {
+			idle, since = j, j.lastPing
+		}
+		j.mu.Unlock()
+	}
+	most, each := maxPerUser, maxPerDevice
+	if o.user == "" {
+		most, each = maxWithoutSignIn, maxPerAddress
+	}
+	full := user >= most || same >= each
+	if full && idle == nil {
+		m.mu.Unlock()
+		return errBusy
+	}
+	if full {
+		m.jobs = slices.DeleteFunc(slices.Clone(m.jobs), func(j *Job) bool { return j == idle })
+	}
+	m.starting[o] = true
+	m.mu.Unlock()
+	if full {
+		m.log.Info("Eine nicht mehr abgerufene Umwandlung weicht einer neuen", "job", idle.ID)
+		m.kill(idle, true, true)
+	}
+	return nil
+}
+
+func (m *Manager) started(o *owner) {
+	m.mu.Lock()
+	delete(m.starting, o)
+	m.mu.Unlock()
 }
 
 // lock sperrt einen Ausgabepfad.
@@ -584,7 +659,7 @@ func (m *Manager) copyLog(j *Job, st *State, r io.Reader, w io.Writer, red *stri
 
 // start ist StartFfMpeg. Der Lauf hängt nicht an ctx; ctx begrenzt nur das Warten auf die erste Datei. Bei Erfolg ist die Anfrage
 // beim Job angemeldet und muss mit end abgemeldet werden.
-func (m *Manager) start(ctx context.Context, st *State, src *Source, env []string, args, path string) (*Job, error) {
+func (m *Manager) start(ctx context.Context, st *State, src *Source, o *owner, env []string, args, path string) (*Job, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -607,7 +682,7 @@ func (m *Manager) start(ctx context.Context, st *State, src *Source, env []strin
 		return nil, err
 	}
 	j := &Job{ID: dto.NewID().String(), Type: st.Type, Path: path, PlaySessionID: st.Req.PlaySessionID,
-		LiveStreamID: st.MediaSource.LiveStreamId, DeviceID: st.Req.DeviceID, Source: src, log: m.log, done: make(chan struct{}),
+		LiveStreamID: st.MediaSource.LiveStreamId, DeviceID: st.Req.DeviceID, Source: src, owner: o, log: m.log, done: make(chan struct{}),
 		active: 1, stdin: stdin}
 	m.log.Info("ffmpeg startet", "job", j.ID, "aufruf", red.Replace(args))
 	err = cmd.Start()
@@ -623,6 +698,7 @@ func (m *Manager) start(ctx context.Context, st *State, src *Source, env []strin
 	j.proc = cmd.Process
 	m.mu.Lock()
 	m.jobs = append(m.jobs, j)
+	delete(m.starting, o)
 	m.mu.Unlock()
 	m.report(j, st, progress{})
 

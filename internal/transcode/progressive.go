@@ -72,7 +72,7 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, req *Request, q
 		return err
 	}
 	defer f.Close()
-	s.pump(w, r, f, j)
+	s.pump(w, r, f, j, writeWait(st))
 	return nil
 }
 
@@ -94,15 +94,31 @@ func (s *Service) progressive(ctx context.Context, x *session, path string) (*Jo
 	})
 }
 
-// pump reicht eine wachsende Datei weiter (ProgressiveFileStream), bis der Lauf zu Ende ist oder 30 Sekunden nichts kommt.
-func (s *Service) pump(w http.ResponseWriter, r *http.Request, f io.Reader, j *Job) {
+// writeWait ist, wie lange ein Client nichts abnehmen darf, bevor er getrennt wird: Bei einem Live-Stream belegte er sonst weiter einen Tuner.
+// Alles andere darf beliebig lange angehalten bleiben, dafür steht 0.
+func writeWait(st *State) time.Duration {
+	if st.MediaSource.LiveStreamId == "" {
+		return 0
+	}
+	return 2 * time.Minute
+}
+
+// pump reicht eine wachsende Datei weiter (ProgressiveFileStream), bis der Lauf zu Ende ist oder 30 Sekunden nichts kommt. Mit wait > 0 endet
+// es auch, wenn der Client so lange nichts abnimmt.
+func (s *Service) pump(w http.ResponseWriter, r *http.Request, f io.Reader, j *Job, wait time.Duration) {
 	rc := http.NewResponseController(w)
+	if wait > 0 {
+		defer rc.SetWriteDeadline(time.Time{})
+	}
 	buf := make([]byte, 128<<10)
 	idle := time.Now()
 	for {
 		last := j != nil && j.exited()
 		n, err := f.Read(buf)
 		if n > 0 {
+			if wait > 0 {
+				_ = rc.SetWriteDeadline(time.Now().Add(wait))
+			}
 			if _, err := w.Write(buf[:n]); err != nil {
 				return
 			}
@@ -133,7 +149,7 @@ func (s *Service) static(w http.ResponseWriter, r *http.Request, x *session) err
 		defer f.Close()
 		w.Header().Set("Content-Type", "video/mp2t")
 		if !head(r) {
-			s.pump(w, r, f, nil)
+			s.pump(w, r, f, nil, writeWait(st))
 		}
 		return nil
 	}
@@ -158,7 +174,7 @@ func (s *Service) static(w http.ResponseWriter, r *http.Request, x *session) err
 	defer f.Close()
 	w.Header().Set("Content-Type", ct)
 	if !head(r) {
-		s.pump(w, r, f, nil)
+		s.pump(w, r, f, nil, writeWait(st))
 	}
 	return nil
 }

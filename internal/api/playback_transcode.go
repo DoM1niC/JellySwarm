@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -152,12 +153,26 @@ func (s *Server) streamAccess(r *http.Request) transcode.Access {
 	if v.c == nil {
 		return transcode.Access{}
 	}
-	a := transcode.Access{Token: v.c.Auth.Token, Local: s.Net.IsLocal(v.c.Client.IP)}
+	a := transcode.Access{Token: v.c.Auth.Token, Local: s.Net.IsLocal(v.c.Client.IP), Device: v.c.Auth.DeviceID, Address: subnet(v.c.Client.IP)}
+	if v.c.Auth.IsAPIKey {
+		a.User = "ApiKey"
+	}
 	if v.user != nil {
+		a.User = v.user.ID.String()
 		a.NoVideoTranscoding = !v.user.Policy.EnableVideoPlaybackTranscoding
 		a.NoAudioTranscoding = !v.user.Policy.EnableAudioPlaybackTranscoding
 	}
 	return a
+}
+
+// subnet fasst zusammen, was hinter einem Anschluss liegt: bei IPv6 ein /64.
+func subnet(ip netip.Addr) string {
+	if ip = ip.Unmap(); ip.Is6() {
+		if p, err := ip.Prefix(64); err == nil {
+			return p.String()
+		}
+	}
+	return ip.String()
 }
 
 func track(q *dto.MediaSourceInfo, index int) (*dto.MediaStream, error) {
