@@ -94,6 +94,24 @@ func TestParseLyrics(t *testing.T) {
 	}
 }
 
+// Eine Zeile darf sich wiederholen, aber nicht beliebig oft: Dann gilt der Text als einer ohne Zeiten.
+func TestLyricLimits(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, in string
+		lines    int
+	}{
+		{"üblich", strings.Repeat("[00:01.00]", 40) + "Refrain", 40},
+		{"viele Marken", strings.Repeat("[00:01.00]", maxLineTags+1) + "x", 1},
+		{"viel Text", strings.Repeat("[00:01.00]", maxLineTags) + strings.Repeat("a", 100_000), 1},
+		{"viele Zeilen", strings.Repeat("\n", maxLyricLines+10), maxLyricLines},
+	} {
+		if l := ParseLyrics(".lrc", []byte(c.in)); len(l.Lyrics) != c.lines {
+			t.Errorf("%s: %d Zeilen statt %d", c.name, len(l.Lyrics), c.lines)
+		}
+	}
+}
+
 func FuzzParseLyrics(f *testing.F) {
 	f.Add("[00:01.00]<00:01.00>a <00:02.00>b\n[00:02.00]c")
 	f.Fuzz(func(t *testing.T, s string) {

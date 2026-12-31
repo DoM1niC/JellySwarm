@@ -156,6 +156,9 @@ func ParseLyrics(ext string, data []byte) *dto.LyricDto {
 	}
 	l := &dto.LyricDto{}
 	for line := range strings.SplitSeq(text, "\n") {
+		if len(l.Lyrics) >= maxLyricLines {
+			break
+		}
 		l.Lyrics = append(l.Lyrics, dto.LyricLine{Text: strings.TrimSpace(line)})
 	}
 	return l
@@ -166,7 +169,11 @@ var (
 	wordTag = regexp.MustCompile(`<([0-9]+):([0-9]{2})\.([0-9]{2,3})>`)
 )
 
-const maxLyricLines = 50_000
+const (
+	maxLyricLines = 50_000
+	maxLineTags   = 200     // so oft kann sich eine Zeile wiederholen
+	maxLyricText  = 8 << 20 // Text aller Zeilen zusammen; Wiederholungen zählen mit
+)
 
 // tagTime liest eine Zeitmarke; m sind die Fundstellen von lineTag oder wordTag. false heißt: Unsinn.
 func tagTime(s string, m []int) (int64, bool) {
@@ -197,12 +204,17 @@ func parseLRC(text string) []dto.LyricLine {
 		words []wordTime
 	}
 	var lines []timed
+	size := 0
 	for line := range strings.SplitSeq(text, "\n") {
 		if blank(line) {
 			continue
 		}
+		tags := lineTag.FindAllStringSubmatchIndex(line, maxLineTags+1)
+		if len(tags) > maxLineTags {
+			return nil
+		}
 		var starts []int64
-		for _, m := range lineTag.FindAllStringSubmatchIndex(line, -1) {
+		for _, m := range tags {
 			t, ok := tagTime(line, m)
 			if !ok {
 				return nil
@@ -216,10 +228,10 @@ func parseLRC(text string) []dto.LyricLine {
 				return nil
 			}
 		}
+		if size += len(l.text) * len(starts); size > maxLyricText || len(lines)+len(starts) > maxLyricLines {
+			return nil
+		}
 		for _, l.start = range starts {
-			if len(lines) >= maxLyricLines {
-				return nil
-			}
 			lines = append(lines, l)
 		}
 	}
