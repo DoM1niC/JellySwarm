@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -45,13 +46,13 @@ var pageTexts = map[string]map[string]string{
 		"wait": "Anmeldung läuft …", "noscript": "Bitte JavaScript einschalten, um die Anmeldung abzuschließen.", "back": "Zur Anmeldeseite",
 		"retry": "Erneut versuchen", "failed": "Die Anmeldung ist fehlgeschlagen.", "storage": "Der Browser erlaubt dieser Seite keinen Speicher.",
 		"ask": "Mit deinem Konto verknüpfen:", "link": "Verknüpfen", "nologin": "Bitte zuerst anmelden und dann verknüpfen.",
-		"done": "Fertig. Weiter geht es in der App.", "open": "App öffnen",
+		"done": "Fertig. Weiter geht es in der App.", "open": "App öffnen", "app": "In der App als %s anmelden?", "login": "Anmelden",
 	},
 	"en": {
 		"wait": "Logging in…", "noscript": "Please enable JavaScript to complete the login.", "back": "Go to the login page",
 		"retry": "Try again", "failed": "The login failed.", "storage": "Your browser does not allow this page to store data.",
 		"ask": "Link to your account:", "link": "Link", "nologin": "Please sign in first, then link.",
-		"done": "Done. Continue in the app.", "open": "Open the app",
+		"done": "Done. Continue in the app.", "open": "Open the app", "app": "Sign in to the app as %s?", "login": "Sign in",
 	},
 }
 
@@ -114,13 +115,14 @@ func pageLang(r *http.Request) string {
 
 func (s *SSO) page(w http.ResponseWriter, r *http.Request, code int, d pageData) {
 	d.Nonce, d.Lang, d.Base, d.Version = randomToken(), pageLang(r), s.BasePath, s.WebVersion
+	d.T = pageTexts[d.Lang]
 	if d.Target == targetNative {
 		d.Open = nativeURL
 		if d.Code != "" {
+			d.Message = fmt.Sprintf(d.T["app"], d.Username)
 			d.Open += template.URL("?provider=" + url.QueryEscape(d.Provider) + "&code=" + url.QueryEscape(d.Code))
 		}
 	}
-	d.T = pageTexts[d.Lang]
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+d.Nonce+"'; style-src 'nonce-"+d.Nonce+
@@ -135,6 +137,7 @@ func (s *SSO) page(w http.ResponseWriter, r *http.Request, code int, d pageData)
 
 // Das Skript legt die Anmeldung so ab, wie jellyfin-web 12.4 sie beim Start liest: _deviceId2, jellyfin_credentials, user-<Nutzer>-<Server>
 // und enableAutoLogin. Die Verwaltung bekommt eine eigene Anmeldung unter den Namen aus admin/js/core.js; die Weboberfläche bleibt, wie sie ist. Beim Verknüpfen fragt es vorher: Sonst könnte ein untergeschobener Aufruf ein fremdes SSO-Konto anhängen.
+// Auch an die Android-App geht der Code erst auf Klick, denn das Schema kann auch eine andere App für sich beanspruchen.
 var ssoPage = template.Must(template.New("sso").Parse(`<!DOCTYPE html>
 <html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SSO</title>
 <style nonce="{{.Nonce}}">
@@ -143,9 +146,13 @@ a,button{display:inline-block;margin:.4rem;padding:.6rem 1.2rem;border:0;border-
 a:focus-visible,button:focus-visible{outline:2px solid #00a4dc}
 [hidden]{display:none}
 </style></head><body>
-{{if .Open}}<p role="status">{{if .Message}}{{.Message}}{{else}}{{.T.done}}{{end}}</p>
-<p>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a id="open" href="{{.Open}}">{{.T.open}}</a></p>
-{{if .Code}}<script nonce="{{.Nonce}}">location.href = document.getElementById('open').href;</script>{{end}}{{else}}
+{{if .Open}}<p id="message" role="status">{{.Message}}</p>
+<p>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a id="open" href="{{.Open}}">{{if .Code}}{{.T.login}}{{else}}{{.T.open}}{{end}}</a></p>
+{{if .Code}}<script nonce="{{.Nonce}}">
+const button = document.getElementById('open');
+button.addEventListener('click', () => { document.getElementById('message').textContent = {{.T.done}}; });
+button.focus();
+</script>{{end}}{{else}}
 <p id="message" role="status">{{if .Message}}{{.Message}}{{else}}{{.T.wait}}{{end}}</p>
 <p id="actions"{{if .Code}} hidden{{end}}>{{if .Retry}}<a href="{{.Retry}}">{{.T.retry}}</a>{{end}}<a href="{{.Base}}{{if eq .Target "admin"}}/admin/{{else if eq .Target "app"}}/app/#/login?sso=0{{else}}/web/#/login?sso=0{{end}}">{{.T.back}}</a></p>
 {{if .Code}}<noscript>{{.T.noscript}}</noscript>

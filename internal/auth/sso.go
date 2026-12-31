@@ -265,13 +265,13 @@ func (s *SSO) idpSlot(ctx context.Context) (release func(), err error) {
 func (s *SSO) start(w http.ResponseWriter, r *http.Request, name string, newPath bool) {
 	target := targetOf(r.URL.Query())
 	challenge := r.URL.Query().Get("native")
+	if target == targetNative && len(challenge) != 43 {
+		s.fail(w, r, "", target, "", fmt.Errorf("%w: Prüfwert der App fehlt", ErrBadRequest))
+		return
+	}
 	c, err := s.provider(name)
 	if err != nil {
 		s.fail(w, r, "", target, challenge, err)
-		return
-	}
-	if target == targetNative && len(challenge) != 43 {
-		s.fail(w, r, "", target, "", fmt.Errorf("%w: Prüfwert der App fehlt", ErrBadRequest))
 		return
 	}
 	l := login{provider: name, nonce: randomToken(), verifier: oauth2.GenerateVerifier(), newPath: newPath, target: target, challenge: challenge}
@@ -464,9 +464,9 @@ func (s *SSO) account(ctx context.Context, c *OidConfig, name string, g granted)
 		if u, err = users.ByName(ctx, g.username); err != nil {
 			return nil, false, err
 		}
-		// Ein lokales Administratorkonto bekommt nicht schon, wer beim Anbieter genauso heißt.
-		if u != nil && u.IsAdmin && !g.admin && isProvider(providerOf(u), DefaultProviderID) {
-			return nil, false, fmt.Errorf("%w: %s ist lokaler Administrator und noch nicht verknüpft", ErrAccountConflict, u.Name)
+		// Ein Administratorkonto bekommt nicht schon, wer beim Anbieter genauso heißt, gleich wie es sich sonst anmeldet.
+		if u != nil && u.IsAdmin && !g.admin {
+			return nil, false, fmt.Errorf("%w: %s ist Administrator und noch nicht verknüpft", ErrAccountConflict, u.Name)
 		}
 	}
 	if u == nil {

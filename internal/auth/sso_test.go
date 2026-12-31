@@ -362,6 +362,20 @@ func TestSSOAccounts(t *testing.T) {
 	if st, _ := run(e); st != http.StatusForbidden || len(e.sso.Config().OidConfigs["3DNS"].CanonicalLinks) != 0 {
 		t.Error("lokaler Administrator übernommen", st)
 	}
+	e = newSSOEnv(t, nil, User{Name: "max", IsAdmin: true, AuthProviderID: LDAPProviderID})
+	if st, _ := run(e); st != http.StatusForbidden {
+		t.Error("Administrator aus dem Verzeichnis übernommen", st)
+	}
+	if err := e.sso.change("3DNS", func(c *OidConfig) { c.CanonicalLinks["max"] = e.users.get(t, "max").ID }); err != nil {
+		t.Fatal(err)
+	}
+	if st, body := run(e); st != 200 {
+		t.Error("verknüpfter Administrator abgewiesen", st, body)
+	}
+	e = newSSOEnv(t, func(c *OidConfig) { c.EnableAuthorization, c.AdminRoles = true, []string{"Warez"} }, User{Name: "max", IsAdmin: true, AuthProviderID: LDAPProviderID})
+	if st, body := run(e); st != 200 {
+		t.Error("Administrator des Anbieters abgewiesen", st, body)
+	}
 	e = newSSOEnv(t, nil, User{Name: "Max", IsDisabled: true})
 	if st, body := run(e); st != http.StatusForbidden || !strings.Contains(body, "deaktiviert") {
 		t.Error(st, body)
@@ -502,7 +516,7 @@ func TestSSONative(t *testing.T) {
 		t.Helper()
 		st, _, page := e.login(e.browser(), start)
 		m := link.FindStringSubmatch(page)
-		if st != 200 || m == nil || strings.Contains(page, "localStorage") {
+		if st != 200 || m == nil || strings.Contains(page, "localStorage") || strings.Contains(page, "location") || !strings.Contains(page, "In der App als max anmelden?") {
 			t.Fatal(st, page)
 		}
 		return m[1]
@@ -522,8 +536,10 @@ func TestSSONative(t *testing.T) {
 	if st, _ := e.call(app, http.MethodPost, "/jellyfin/sso/OID/Auth/3DNS", "", in); st != 400 {
 		t.Error("Code der Weboberfläche ohne Cookie eingelöst:", st)
 	}
-	if st, _, page := e.login(e.browser(), startURL+"?native=kurz"); st != 400 || !strings.Contains(page, `href="jellyswarm://sso"`) {
-		t.Error(st, page)
+	for _, start := range []string{startURL, startURL + "x"} {
+		if st, _, page := e.login(e.browser(), start+"?native=kurz"); st != 400 || !strings.Contains(page, `href="jellyswarm://sso"`) {
+			t.Error(st, page)
+		}
 	}
 	e.idp.claims["groups"] = []string{"Andere"}
 	if st, _, page := e.login(e.browser(), start); st != 403 || !strings.Contains(page, `href="/jellyfin/sso/OID/start/3DNS?native=`) || !strings.Contains(page, `href="jellyswarm://sso"`) {
