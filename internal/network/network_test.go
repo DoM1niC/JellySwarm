@@ -1,6 +1,7 @@
 package network
 
 import (
+	"bytes"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -121,6 +122,25 @@ func TestClientOf(t *testing.T) {
 			t.Errorf("%+v: %s", x, g)
 		}
 	}
+}
+
+func TestUnknownProxyIsReported(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	m := manager(t, dto.NetworkConfiguration{}, zwei)
+	m.log = slog.New(slog.NewTextHandler(&log, nil))
+	ask := func(from string, want int) {
+		t.Helper()
+		m.ClientOf(&http.Request{RemoteAddr: from, Header: http.Header{"X-Forwarded-For": {"1.2.3.4"}}})
+		if n := strings.Count(log.String(), "X-Forwarded-For"); n != want {
+			t.Errorf("%s: %d Meldungen", from, n)
+		}
+	}
+	ask("8.8.8.8:1", 0)
+	ask("172.18.0.2:1", 1)
+	ask("172.18.0.2:1", 1)
+	m.Update(&dto.NetworkConfiguration{EnableIPv4: true, KnownProxies: dto.List[string]{"172.18.0.2"}})
+	ask("172.18.0.2:1", 1)
 }
 
 func TestAPIURL(t *testing.T) {

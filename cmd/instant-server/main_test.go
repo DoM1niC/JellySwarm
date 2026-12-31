@@ -7,10 +7,15 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,6 +93,82 @@ func TestLog(t *testing.T) {
 	log.Warn("weiter")
 	if files, _ = filepath.Glob(filepath.Join(l.dir, "*_001.log")); len(files) != 1 {
 		t.Error("keine neue Datei")
+	}
+}
+
+func TestLimitBody(t *testing.T) {
+	t.Parallel()
+	const wait = 300 * time.Millisecond
+	ended := make(chan error, 8)
+	s := httptest.NewServer(limitBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/film": // liest den Inhalt nicht und antwortet viel länger, als die Frist dauert
+			for range 10 {
+				_, _ = w.Write(make([]byte, 8<<10))
+				_ = http.NewResponseController(w).Flush()
+				select {
+				case <-time.After(wait / 3):
+				case <-r.Context().Done():
+				}
+			}
+			ended <- r.Context().Err()
+		default:
+			b, err := io.ReadAll(r.Body)
+			ended <- err
+			_, _ = fmt.Fprint(w, len(b))
+		}
+	}), wait, 256<<10))
+	t.Cleanup(s.Close)
+
+	for _, r := range []io.Reader{nil, strings.NewReader("{}"), io.MultiReader(strings.NewReader("{}"))} { // ohne, mit Länge, in Stücken
+		res, err := http.Post(s.URL+"/film", "", r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(res.Body)
+		if res.Body.Close(); err != nil || len(b) != 80<<10 {
+			t.Errorf("Film nach %d Bytes abgebrochen: %v", len(b), err)
+		}
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+	}
+
+	// Große Dateien dürfen länger brauchen, solange etwas ankommt.
+	pr, pw := io.Pipe()
+	go func() {
+		for range 16 {
+			_, _ = pw.Write(make([]byte, 16<<10))
+			time.Sleep(wait / 8)
+		}
+		pw.Close()
+	}()
+	res, err := http.Post(s.URL+"/bild", "", pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	if res.Body.Close(); string(b) != fmt.Sprint(256<<10) || <-ended != nil {
+		t.Errorf("Hochladen: %d %s", res.StatusCode, b)
+	}
+
+	// Wer nichts oder zu wenig schickt, verliert die Verbindung.
+	for _, have := range []int{0, 1, bodyHead + 1} {
+		c, err := net.Dial("tcp", s.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+		fmt.Fprintf(c, "POST /bild HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n%s", 1<<20, strings.Repeat("x", have))
+		b, err := io.ReadAll(c)
+		if c.Close(); err != nil || have < bodyHead && !strings.HasPrefix(string(b), "HTTP/1.1 408 ") {
+			t.Errorf("%d Bytes: %v %q", have, err, b)
+		}
+		if have > bodyHead {
+			if err := <-ended; !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Error(err)
+			}
+		}
 	}
 }
 

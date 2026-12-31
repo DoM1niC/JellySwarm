@@ -39,6 +39,7 @@ type state struct {
 	ifaces          []Iface
 	published       []published
 	trustIPv6       bool
+	warned          atomic.Bool // nicht eingetragener Proxy schon gemeldet
 }
 
 // Manager wertet die Netzwerkeinstellungen aus.
@@ -287,6 +288,9 @@ func (m *Manager) ClientOf(r *http.Request) Client {
 		c.Scheme = "https"
 	}
 	s := m.st.Load()
+	if (c.IP.IsPrivate() || c.IP.IsLoopback()) && r.Header.Get("X-Forwarded-For") != "" && !contains(s.proxies, c.IP) && s.warned.CompareAndSwap(false, true) {
+		m.log.Warn("X-Forwarded-For von einer Adresse, die nicht als Proxy eingetragen ist: Alle Anfragen von dort zählen als Heimnetz. Ist es der eigene Proxy, gehört er unter „Bekannte Proxys“", "von", c.IP)
+	}
 	if len(s.proxies) == 0 {
 		return c
 	}

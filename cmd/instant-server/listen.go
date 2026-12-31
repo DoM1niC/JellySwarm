@@ -36,7 +36,7 @@ func listen(app *api.App, log *slog.Logger) (l []*http.Server, failed <-chan err
 	errs := make(chan error, 16)
 	serve := func(at net.Listener, h http.Handler, c *tls.Certificate) {
 		// Kein WriteTimeout: Filme und Umwandlungen laufen stundenlang.
-		s := &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 130 * time.Second, MaxHeaderBytes: 128 << 10, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug)}
+		s := &http.Server{Handler: limitBody(h, bodyWait, bodyRate), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 130 * time.Second, MaxHeaderBytes: 128 << 10, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug)}
 		l = append(l, s)
 		go func() {
 			var err error
