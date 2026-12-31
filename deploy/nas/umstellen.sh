@@ -1,6 +1,7 @@
 #!/bin/bash
 # umstellen.sh <abbild>: wartet, bis niemand mehr schaut, sichert Datenbank und Einstellungen, wechselt den Container auf das Abbild
-# (er heißt danach „jellyswarm“) und prüft ihn. Stimmt etwas nicht, kommt der alte Stand samt Daten zurück. Wartet schon eine Umstellung, löst
+# (er heißt danach „jellyswarm“) und prüft ihn. Stimmt etwas nicht, kommt der alte Stand samt Daten zurück;
+# geht alles gut, wird die Sicherung gleich wieder gelöscht. Wartet schon eine Umstellung, löst
 # diese sie ab. Mit SOFORT=1 wird nicht gewartet, laufende Wiedergaben brechen kurz ab.
 set -u
 cd "$(dirname "$0")" && . ./gemeinsam.sh
@@ -53,4 +54,5 @@ NACHHER=$(bestand) || zurueck "Bestand nicht lesbar"
 curl -fsS -m 10 -o /dev/null "$URL/web/" || zurueck "Weboberfläche fehlt"
 api '/Items?Recursive=true&IncludeItemTypes=Movie&Limit=5&SortBy=Random&Fields=MediaSources' 20 | grep -q '"MediaSources":\[{' || zurueck "Filme ohne Medienangaben"
 docker exec "$NAME" test -w "$(sed -nE 's#.*<TranscodingTempPath>(.*)</TranscodingTempPath>.*#\1#p' "$DIR/config/encoding.xml")" || zurueck "Transcode-Ordner nicht beschreibbar"
+rm -rf -- "$SICHER" # galt nur dem Wechsel
 log "fertig: $NEU läuft — $NACHHER; zurück mit $PWD/zurueck.sh"

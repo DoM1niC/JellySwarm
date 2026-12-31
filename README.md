@@ -153,13 +153,10 @@ Gebaut und getestet wird auf `ms-s1-max` in Wegwerf-Containern:
 | `test/rueckweg/start.sh` | prüft, dass das Original die Daten danach übernehmen kann |
 
 ## Ausrollen auf dem NAS
-`scripts/nas.sh` holt das fertige Abbild aus der Registry (es muss zum aktuellen Commit gehören) und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit; danach auf dem NAS `SOFORT=1 ./umstellen.sh <abbild>`, wenn es nicht warten soll). Eine neuere Umstellung löst eine noch wartende ab. Der Container heißt `jellyswarm`; der Ordner bleibt `/opt/jellyfin`, weil seine Pfade in der Datenbank stehen. Vorher werden Datenbank und Einstellungen nach
-`/opt/jellyfin/backup-vor-instant-…` gesichert; stimmt danach etwas nicht, kommt der alte Stand von selbst zurück. Verlauf: `/var/log/jellyfin-instant.log`.
-Alte Sicherungen (je etwa 600 MB) räumt niemand weg.
+`scripts/nas.sh` holt das fertige Abbild aus der Registry (es muss zum aktuellen Commit gehören) und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit; danach auf dem NAS `SOFORT=1 ./umstellen.sh <abbild>`, wenn es nicht warten soll). Eine neuere Umstellung löst eine noch wartende ab. Der Container heißt `jellyswarm`; der Ordner bleibt `/opt/jellyfin`, weil seine Pfade in der Datenbank stehen. Für den Wechsel werden Datenbank und Einstellungen nach
+`/opt/jellyfin/backup-vor-instant-…` gesichert: Stimmt danach etwas nicht, kommt der alte Stand von selbst zurück, sonst wird die Sicherung gleich gelöscht. Verlauf: `/var/log/jellyfin-instant.log`.
 
-Zurück zum Original, auf dem NAS (das Abbild `jellyfin/jellyfin:12.4` wird dabei geladen):
-- `/opt/jellyfin/instant/zurueck.sh` – Daten bleiben, auch die Fortschritte seit der Umstellung
-- `/opt/jellyfin/instant/zurueck.sh /opt/jellyfin/backup-vor-instant-…` – mit dem Stand der Sicherung
+Zurück zum Original: auf dem NAS `/opt/jellyfin/instant/zurueck.sh`. Das Abbild `jellyfin/jellyfin:12.4` wird dabei geladen, die Daten bleiben, auch die Fortschritte seit der Umstellung.
 
 ## Was fehlt
 Schedules Direct und Suche nach HDHomeRun-Geräten ohne HTTP, Installation von Plugins (.NET-Plugins laufen nicht; Trakt und Webhook daher ohne Funktion), SAML, Swagger-Seiten, Metriken, Metadaten aus OPF/ComicInfo/EPUB,
