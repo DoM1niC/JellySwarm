@@ -56,7 +56,8 @@ function open(el, at, touch) {
   box.addEventListener('contextmenu', (e) => { if (!e.target.closest('a')) e.preventDefault(); e.stopPropagation(); }, { signal });
   // Der Klick daneben schließt nur und trifft nichts darunter.
   addEventListener('pointerdown', (e) => { if (!box.contains(e.target)) { close(false); swallow = !e.button; } }, { signal, capture: true });
-  addEventListener('scroll', (e) => { if (!box.contains(e.target)) close(); }, { signal, capture: true });
+  const since = performance.now(); // das Rollen von eben kommt noch an
+  addEventListener('scroll', (e) => { if (!box.contains(e.target) && performance.now() - since > 150) close(); }, { signal, capture: true });
   addEventListener('resize', () => close(), { signal });
   addEventListener('popstate', () => close(false), { signal });
   current = { el, box, back, done };

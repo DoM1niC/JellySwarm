@@ -141,7 +141,7 @@ const state = (x) => {
 };
 
 // Kontextmenüs für Titel und Benutzer, wo immer sie in der Statistik stehen
-const itemMenu = (id, name, kind) => [name, kind !== 'MusicAlbum' && link({ Id: id }) && { name: 'Statistik', sym: 'chart', href: link({ Id: id }) }, link({ Id: id }) && { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(id), blank: true }];
+const itemMenu = (id, name, kind) => [name, kind !== 'MusicAlbum' && link({ Id: id }) && { name: 'Statistik', sym: 'chart', href: link({ Id: id }) }, link({ Id: id }) && kind !== 'MusicAlbum' && { name: 'Angaben bearbeiten', sym: 'edit', href: 'media/' + id }, link({ Id: id }) && { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(id), blank: true }];
 const userMenu = (x) => [x.Name, { name: 'Statistik', sym: 'chart', href: 'stats/users/' + x.Id }, { name: 'Konto', sym: 'edit', href: 'users/' + x.Id }, { name: 'Rechte', sym: 'key', href: `users/${x.Id}/rechte` }];
 
 function historyTable(l, order, { user = true, title = true, removed } = {}) {
@@ -193,7 +193,7 @@ async function untouched(ctx) {
     },
     none: empty('Nichts gefunden', 'Alles wurde schon einmal angefangen.'),
     draw: (rows, order) => { const films = l.query().kind === 'movies'; return table([{ name: 'Titel', sort: 'name', asc: true, value: (x) => h('div', { class: 'title' }, poster(x.Id, films ? 'film' : 'tv'), h('div', {}, h('a', { href: inLibrary(x.Id) }, x.Name), h('small', {}, x.Year))) }, !films && { name: 'Folgen', num: true, value: (x) => fmt.num(x.Files) },
-      { name: 'Hinzugefügt', num: true, sort: 'created', asc: true, value: (x) => fmt.day(x.DateCreated) }, { name: 'Größe', num: true, sort: 'size', value: (x) => (x.Size ? fmt.bytes(x.Size) : '–') }].filter(Boolean), rows, { ...order, menu: (x) => [x.Name, { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(x.Id), blank: true }] }); },
+      { name: 'Hinzugefügt', num: true, sort: 'created', asc: true, value: (x) => fmt.day(x.DateCreated) }, { name: 'Größe', num: true, sort: 'size', value: (x) => (x.Size ? fmt.bytes(x.Size) : '–') }].filter(Boolean), rows, { ...order, menu: (x) => [x.Name, { name: 'Angaben bearbeiten', sym: 'edit', href: 'media/' + x.Id }, { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(x.Id), blank: true }] }); },
   });
   await l.again();
   return l.el;
@@ -228,6 +228,8 @@ async function title(ctx, users, id) {
     let t;
     try { t = await api.get('Instant/Stats/Titles/' + id, q(), ctx.signal); } catch (e) {
       if (e.status !== 404) throw e;
+      const x = await api.get('Items/' + id, null, ctx.signal).catch(() => null);
+      if (x) ctx.title(x.Name, { back: ['stats/titles', 'Titel'] });
       return card('', {}, empty('Keine Wiedergaben', 'Diesen Titel hat im gewählten Zeitraum niemand gesehen.'));
     }
     const isSeries = t.Kind === 'Series';

@@ -22,7 +22,7 @@ function live(s, refresh) {
     if (text) { await send('Message', { Header: 'Nachricht', Text: text, TimeoutMs: 10000 }); toast('Gesendet.'); }
   };
   const acts = () => [i.SeriesName ?? i.Name, s.SupportsMediaControl && { name: p.IsPaused ? 'Weiter' : 'Pause', sym: p.IsPaused ? 'play' : 'pause', run: toggle }, { name: 'Nachricht senden …', sym: 'chat', run: message },
-    i.Type !== 'TvChannel' && { name: 'Statistik des Titels', sym: 'chart', href: 'stats/title/' + id, line: true }, i.Type !== 'TvChannel' && { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(i.Id), blank: true },
+    i.Type !== 'TvChannel' && { name: 'Statistik des Titels', sym: 'chart', href: 'stats/title/' + id, line: true }, i.Type !== 'TvChannel' && { name: 'In der Mediathek öffnen', sym: 'out', href: inLibrary(i.Id), blank: true }, i.Type !== 'TvChannel' && { name: 'Angaben bearbeiten', sym: 'edit', href: 'media/' + i.Id },
     s.UserId && !/^0+$/.test(s.UserId) && { name: `Konto von ${s.UserName}`, sym: 'users', href: 'users/' + s.UserId, line: true }, s.SupportsMediaControl && { name: 'Beenden …', sym: 'stop', danger: true, line: true, run: stop }];
   const why = t?.TranscodeReasons?.length ? 'Grund: ' + t.TranscodeReasons.join(', ') : null;
   return h('article', { 'data-key': s.Id + i.Id + (p.IsPaused ? 1 : 0), menu: acts }, picture(href(`Items/${id}/Images/Primary`, { maxHeight: 280, quality: 90 }), kind[i.Type] ?? 'film', 'poster big'),

@@ -42,6 +42,8 @@ Ein Rechtsklick auf einen Eintrag (am Handy ein langer Druck, auf Karten auch �
 - **Übersicht:** was gerade läuft und auf welchem Weg, Auslastung, Speicherplatz, letzte Ereignisse.
 - **Statistik:** welcher Film und welche Serie wie oft, wie lange und von wem gesehen wurde, ob zu Ende oder nur angebrochen und bis wohin; dazu Zeiten, Programme, Umwandlungen
   mit Grund, nie Gesehenes und CSV zum Mitnehmen.
+- **Filme und Serien:** einzelne Titel suchen, auch gezielt die nicht erkannten, und dem richtigen Eintrag zuordnen, per Titel, IMDb-Kennung oder Link von TMDb, IMDb, TVDB, AniList. Angaben, Mitwirkende und Bilder lassen sich ändern
+  und vor dem nächsten Einlesen schützen, auch für Staffeln und Folgen.
 - **Alle Einstellungen des Servers,** die etwas bewirken: Benutzer und Rechte, Bibliotheken und Anbieter, Umwandlung, Netzwerk, LDAP, SSO, verbundene Server, Aufgaben, Protokolle,
   API-Schlüssel, Sicherungen, Neustart. Strg+K sucht darin.
 

@@ -61,9 +61,10 @@ function ordered(value, changed, id) {
   return { el: box, get: () => l };
 }
 
-// control baut das Eingabefeld. get() liefert den Wert, wie er gespeichert wird.
+// control baut das Eingabefeld, f.build ein eigenes ({ el, get }). get() liefert den Wert, wie er gespeichert wird.
 export function control(f, value, options, changed) {
   const id = 'f' + ++ids, on = { onchange: changed, oninput: changed };
+  if (f.build) return { id, wide: true, ...f.build(value, changed) };
   switch (f.type) {
     case 'bool': {
       const c = h('input', { type: 'checkbox', role: 'switch', class: 'switch', id, checked: !!value !== !!f.invert, onchange: changed });
@@ -116,8 +117,8 @@ export function control(f, value, options, changed) {
     }
     case 'order': { const o = ordered(value, changed, id); return { ...o, id, wide: true }; }
     default: {
-      const i = h('input', { type: f.type ?? 'text', id, value: value ?? '', placeholder: f.placeholder, required: f.required, pattern: f.pattern, autocomplete: 'off', spellcheck: 'false', ...on });
-      return { el: i, input: i, id, wide: f.wide, get: () => i.value.trim() };
+      const i = h('input', { type: f.type ?? 'text', id, value: value ?? '', placeholder: f.placeholder, required: f.required, pattern: f.pattern, list: f.suggest && id + '-l', autocomplete: 'off', spellcheck: 'false', ...on });
+      return { el: f.suggest ? h('span', { class: 'with' }, i, h('datalist', { id: id + '-l' }, f.suggest.map((x) => h('option', { value: x })))) : i, input: i, id, wide: f.wide, get: () => i.value.trim() };
     }
   }
 }

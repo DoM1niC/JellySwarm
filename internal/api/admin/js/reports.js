@@ -45,7 +45,7 @@ async function open(r) {
         part(r) && h('p', {}, h('b', {}, part(r))), h('p', { class: 'badges' }, badge(reasons[r.Reason]?.[0] ?? r.Reason, '', reasons[r.Reason]?.[1]), state(r), r.Gone && badge('Titel gibt es nicht mehr', 'bad')),
         h('p', { class: 'said' }, r.Text || h('span', { class: 'muted' }, 'Ohne Beschreibung')))),
       h('dl', { class: 'facts' }, facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
-      !r.Gone && h('p', { class: 'buttons' }, h('a', { class: 'button small', href: inLibrary(r.ItemId), target: '_blank', rel: 'noopener' }, icon('out'), h('span', {}, 'Titel öffnen')),
+      !r.Gone && h('p', { class: 'buttons' }, h('a', { class: 'button small', href: inLibrary(r.ItemId), target: '_blank', rel: 'noopener' }, icon('out'), h('span', {}, 'Titel öffnen')), h('a', { class: 'button small', href: 'media/' + r.ItemId, target: '_blank', rel: 'noopener' }, icon('edit'), h('span', {}, 'Angaben bearbeiten')),
         button('Angaben und Bilder neu holen', () => renew(r), { sym: 'refresh', small: true })),
       same.length > 0 && h('div', { class: 'note' }, icon('users'), h('div', {}, h('b', {}, `${fmt.count(same.length, 'weitere Meldung', 'weitere Meldungen')} zu diesem Titel`), h('ul', {}, same.map((x) => h('li', {}, `${who(x)}: ${reasons[x.Reason]?.[0] ?? x.Reason}${x.Text ? ' – ' + x.Text : ''}`))), h('label', { class: 'check' }, all, 'Mit derselben Antwort versehen'))),
       h('label', { class: 'stack' }, h('span', {}, 'Stand'), status),
@@ -65,7 +65,7 @@ export default async function (ctx) {
   const mark = async (r, status) => { await handle([r], { Status: status, Answer: r.Answer }); toast(states[status][0] + '.'); await l.again(); };
   const acts = (r) => [title(r), { name: 'Bearbeiten …', sym: 'edit', run: () => show(r) },
     ...[['open', 'flag'], ['working', 'clock'], ['done', 'check'], ['declined', 'close']].filter(([k]) => k !== r.Status).map(([k, sym], i) => ({ name: states[k][0], sym, line: !i, run: () => mark(r, k) })),
-    !r.Gone && { name: 'Titel öffnen', sym: 'out', href: inLibrary(r.ItemId), blank: true, line: true }, !r.Gone && { name: 'Angaben und Bilder neu holen …', sym: 'refresh', run: () => renew(r) },
+    !r.Gone && { name: 'Titel öffnen', sym: 'out', href: inLibrary(r.ItemId), blank: true, line: true }, !r.Gone && { name: 'Angaben bearbeiten', sym: 'film', href: 'media/' + r.ItemId }, !r.Gone && { name: 'Angaben und Bilder neu holen …', sym: 'refresh', run: () => renew(r) },
     { name: 'Löschen …', sym: 'trash', danger: true, line: true, run: async () => { if (await remove(r)) await l.again(); } }];
   const l = listing(ctx, {
     load: (q) => api.get('Instant/Reports', q, ctx.signal), search: 'Titel oder Text suchen', none: empty('Nichts zu erledigen', 'Wählt jemand in der neuen Oberfläche bei einem Titel „Problem melden“, steht es hier.'),

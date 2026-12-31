@@ -11,13 +11,15 @@ const scan = async (l) => {
   toast(`„${l.Name}“ wird eingelesen.`);
 };
 
-async function refresh(l) {
+// Metadaten einer Bibliothek (all) oder eines Titels neu holen; Ergebnis: ob es losging.
+export async function refresh(l, all = true) {
   const mode = h('select', {}, [['missing', 'Fehlende Metadaten und Bilder ergänzen'], ['all', 'Alle Metadaten neu abrufen und ersetzen']].map(([v, t]) => h('option', { value: v }, t)));
   const images = h('input', { type: 'checkbox' });
-  if (!await dialog({ title: 'Metadaten aktualisieren', body: () => [h('label', { class: 'stack' }, h('span', {}, `Für alle Titel in „${l.Name}“`), mode), h('label', { class: 'check' }, images, 'Vorhandene Bilder ersetzen'), h('small', {}, 'Gesperrte Felder bleiben, wie sie sind. Das kann bei großen Bibliotheken Stunden dauern.')],
-    actions: (close) => [button('Abbrechen', () => close(false)), button('Starten', () => close(true), { kind: 'primary' })] })) return;
+  if (!await dialog({ title: 'Metadaten aktualisieren', body: () => [h('label', { class: 'stack' }, h('span', {}, `${all ? 'Für alle Titel in' : 'Für'} „${l.Name}“`), mode), h('label', { class: 'check' }, images, 'Vorhandene Bilder ersetzen'), h('small', {}, 'Gesperrte Felder bleiben, wie sie sind.' + (all ? ' Das kann bei großen Bibliotheken Stunden dauern.' : ''))],
+    actions: (close) => [button('Abbrechen', () => close(false)), button('Starten', () => close(true), { kind: 'primary' })] })) return false;
   await api.post(`Items/${l.ItemId}/Refresh`, undefined, { Recursive: true, metadataRefreshMode: 'FullRefresh', imageRefreshMode: 'FullRefresh', replaceAllMetadata: mode.value === 'all', replaceAllImages: images.checked });
   toast('Die Aktualisierung läuft.');
+  return true;
 }
 
 async function rename(l) {
@@ -75,7 +77,7 @@ async function list(ctx) {
   const kind = (x) => types[x.CollectionType ?? 'mixed'] ?? types.mixed, busy = (x) => x.RefreshProgress !== undefined && x.RefreshProgress !== null, off = (x) => x.LibraryOptions?.Enabled === false;
   const acts = (x) => {
     const own = x.Locations.length > 0, again = async (done) => { if (await done) await load(); };
-    return [x.Name, { name: 'Einstellungen', sym: 'gear', href: 'libraries/' + x.ItemId }, { name: 'In der Mediathek öffnen', sym: 'out', href: href('web/').href + '#/list?parentId=' + x.ItemId, blank: true },
+    return [x.Name, { name: 'Einstellungen', sym: 'gear', href: 'libraries/' + x.ItemId }, { name: 'In der Mediathek öffnen', sym: 'out', href: href('web/').href + '#/list?parentId=' + x.ItemId, blank: true }, ['movies', 'tvshows', 'mixed'].includes(x.CollectionType ?? 'mixed') && { name: 'Titel bearbeiten', sym: 'film', href: `media?${x.CollectionType === 'tvshows' ? 'kind=Series&' : ''}library=${x.ItemId}` },
       own && { name: 'Einlesen', sym: 'refresh', line: true, disabled: busy(x), run: () => scan(x) }, own && { name: 'Metadaten aktualisieren …', sym: 'download', run: () => refresh(x) }, own && { name: 'Ordner hinzufügen …', sym: 'plus', run: () => again(addFolder(x)) },
       { name: 'Umbenennen …', sym: 'edit', line: true, run: () => again(rename(x)) }, { name: off(x) ? 'Wieder anzeigen' : 'Ausblenden', sym: 'power', run: async () => {
         const { LibraryOptions: o } = (await all()).find((y) => y.ItemId === x.ItemId);
