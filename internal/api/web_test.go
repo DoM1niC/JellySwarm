@@ -2,11 +2,14 @@ package api
 
 import (
 	"compress/gzip"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,5 +228,39 @@ func TestLoginPaths(t *testing.T) {
 	s, h := testServer(t) // ohne diese Dienste
 	if st, _, _ := call(t, h, "GET", "/sso/OID/States", "", ""); st != 404 || s.SSO != nil {
 		t.Error(st)
+	}
+}
+
+// Das Vorschaubild kann jeder abrufen: Es wird für alle Wartenden nur einmal gezeichnet, nach einem Fehler nicht sofort wieder.
+func TestShareCache(t *testing.T) {
+	t.Parallel()
+	var c shareCache
+	var drawn atomic.Int32
+	begin := make(chan struct{})
+	draw := func() ([]byte, error) { drawn.Add(1); <-begin; return []byte("bild"), nil }
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if b, err := c.get("1", draw); err != nil || string(b) != "bild" {
+				t.Errorf("%q %v", b, err)
+			}
+		})
+	}
+	time.Sleep(20 * time.Millisecond)
+	if !c.mu.TryLock() {
+		t.Error("beim Zeichnen gesperrt")
+	} else {
+		c.mu.Unlock()
+	}
+	close(begin)
+	wg.Wait()
+	fail := func() ([]byte, error) { drawn.Add(1); return nil, errors.New("kaputt") }
+	for range 3 {
+		if b, _ := c.get("2", fail); b != nil {
+			t.Errorf("%q", b)
+		}
+	}
+	if n := drawn.Load(); n != 2 {
+		t.Errorf("%d Mal gezeichnet", n)
 	}
 }

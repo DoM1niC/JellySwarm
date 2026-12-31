@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"git.3dns.eu/3DNS/instant-server/internal/images"
 	"git.3dns.eu/3DNS/instant-server/internal/network"
 )
@@ -176,9 +178,37 @@ func (s *Server) shareHead(r *http.Request, k card) string {
 
 // shareCache hält das zuletzt gezeichnete Bild: Es gibt nur eines, und jeder darf es abrufen.
 type shareCache struct {
+	flight  singleflight.Group
 	mu      sync.Mutex
 	version string
-	b       []byte
+	b       []byte // nil, wenn es sich nicht zeichnen ließ
+	tried   time.Time
+}
+
+// get liefert das Bild zu version. Gezeichnet wird es für alle Wartenden nur einmal, nach einem Fehler erst eine Minute später wieder.
+func (c *shareCache) get(version string, draw func() ([]byte, error)) ([]byte, error) {
+	known := func() ([]byte, bool) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.b, c.version == version && (c.b != nil || time.Since(c.tried) < time.Minute)
+	}
+	if b, ok := known(); ok {
+		return b, nil
+	}
+	b, err, _ := c.flight.Do(version, func() (any, error) {
+		if b, ok := known(); ok { // eben fertig geworden
+			return b, nil
+		}
+		b, err := draw()
+		if err != nil {
+			b = nil
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.version, c.b, c.tried = version, b, time.Now()
+		return b, err
+	})
+	return b.([]byte), err
 }
 
 func (s *Server) shareCard(w http.ResponseWriter, r *http.Request) {
@@ -187,21 +217,19 @@ func (s *Server) shareCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k := s.card(r.Context())
-	s.shared.mu.Lock()
-	if s.shared.version != k.version {
+	b, _ := s.shared.get(k.version, func() ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
+		defer cancel()
 		b, err := s.Images.Card(ctx, k.background, filepath.Join(s.Config.App, "icon-512.png"), k.title, k.text)
-		cancel()
 		if err != nil {
-			s.shared.mu.Unlock()
 			s.Log.Warn("Bild für Linkvorschauen ließ sich nicht zeichnen", "fehler", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
 		}
-		s.shared.version, s.shared.b = k.version, b
+		return b, err
+	})
+	if b == nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
-	b := s.shared.b
-	s.shared.mu.Unlock()
 	h := w.Header()
 	h.Set("Content-Type", "image/jpeg")
 	h.Set("ETag", `"`+k.version+`"`)
