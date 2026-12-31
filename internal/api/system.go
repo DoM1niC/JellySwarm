@@ -25,6 +25,7 @@ type system struct {
 	catalog catalog
 	plugins sync.Mutex // schützt die XML-Dateien der eingebauten Plugins
 	backup  sync.Mutex // höchstens eine Sicherung zur gleichen Zeit
+	uploads uploads
 }
 
 func (s *Server) registerSystem() {

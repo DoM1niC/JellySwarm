@@ -430,6 +430,21 @@ func TestLogs(t *testing.T) {
 	}
 	e.do(200, "POST", "/ClientLog/Document", e.tok, strings.Repeat("x", maxClientLog))
 	e.do(413, "POST", "/ClientLog/Document", e.tok, strings.Repeat("x", maxClientLog+1))
+	// Je Benutzer und Tag nur eine begrenzte Menge
+	for range 18 {
+		e.do(200, "POST", "/ClientLog/Document", e.tok, strings.Repeat("x", maxClientLog))
+	}
+	e.do(429, "POST", "/ClientLog/Document", e.tok, strings.Repeat("x", maxClientLog))
+	var u uploads
+	now := time.Now()
+	for n := range maxUserUploads {
+		if !u.take("a", 1, now) {
+			t.Fatal(n)
+		}
+	}
+	if u.take("a", 1, now) || !u.take("b", 1, now) || !u.take("a", 1, now.Add(25*time.Hour)) {
+		t.Error("Zählung falsch")
+	}
 	k := config.Clone(e.Config.Server())
 	k.AllowClientLogUpload = false
 	if err := e.Config.Save("system", k); err != nil {

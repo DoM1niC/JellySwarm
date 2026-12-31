@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -284,6 +285,42 @@ func (y *system) logFile(c *Ctx) error {
 
 const maxClientLog = 1_000_000
 
+// uploads zählt die Protokolle, die Clients an einem Tag geschickt haben. Sie liegen bis zum Aufräumen auf der Platte.
+type uploads struct {
+	mu sync.Mutex
+	l  []logUpload
+}
+
+type logUpload struct {
+	at   time.Time
+	user string
+	size int
+}
+
+const (
+	maxUserUploads, maxUserUploadBytes = 50, 20_000_000
+	maxUploads, maxUploadBytes         = 500, 200_000_000 // aller Benutzer
+)
+
+func (u *uploads) take(user string, size int, now time.Time) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.l = slices.DeleteFunc(u.l, func(x logUpload) bool { return now.Sub(x.at) > 24*time.Hour })
+	n, bytes, all := 1, size, size
+	for _, x := range u.l {
+		all += x.size
+		if x.user == user {
+			n++
+			bytes += x.size
+		}
+	}
+	if n > maxUserUploads || bytes > maxUserUploadBytes || len(u.l) >= maxUploads || all > maxUploadBytes {
+		return false
+	}
+	u.l = append(u.l, logUpload{now, user, size})
+	return true
+}
+
 // clientLog nimmt das Protokoll eines Clients an (ClientLogController).
 func (y *system) clientLog(c *Ctx) error {
 	if !y.Config.Server().AllowClientLogUpload {
@@ -300,6 +337,13 @@ func (y *system) clientLog(c *Ctx) error {
 	}
 	if err != nil {
 		return err
+	}
+	user := ""
+	if u := c.User(); u != nil {
+		user = u.ID.String()
+	}
+	if !y.uploads.take(user, len(b), time.Now()) {
+		return &Error{Status: http.StatusTooManyRequests, Text: "Heute sind schon zu viele Protokolle eingegangen"}
 	}
 	version := c.Auth.Version
 	if c.Auth.IsAPIKey {
