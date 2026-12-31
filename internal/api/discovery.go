@@ -8,6 +8,7 @@ import (
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/network"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const discoveryPort = 7359
@@ -33,11 +34,13 @@ func (s *Server) discovery(ctx context.Context) {
 			s.Log.Debug("Suche im Heimnetz", "fehler", err)
 			continue
 		}
-		if t := s.discovered(b[:n], von.Addr().Unmap()); t != nil {
-			if _, err := k.WriteToUDPAddrPort(t, von); err != nil {
-				s.Log.Debug("Antwort auf die Suche im Heimnetz", "fehler", err)
+		rescue.Do(s.Log, "Suche im Heimnetz", func() {
+			if t := s.discovered(b[:n], von.Addr().Unmap()); t != nil {
+				if _, err := k.WriteToUDPAddrPort(t, von); err != nil {
+					s.Log.Debug("Antwort auf die Suche im Heimnetz", "fehler", err)
+				}
 			}
-		}
+		})
 	}
 }
 

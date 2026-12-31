@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -121,7 +123,8 @@ func (s *source) fetch(ctx context.Context, r request) ([]byte, error) {
 	if b, ok := s.cache.get(s.name, key); ok {
 		return b, nil
 	}
-	ch := s.flight.DoChan(key, func() (any, error) {
+	ch := s.flight.DoChan(key, func() (_ any, err error) {
+		defer rescue.Error(s.log, "Abruf bei "+s.name, &err) // singleflight beendete sonst den Server
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), totalTimeout)
 		defer cancel()
 		b, err := s.load(c, r)

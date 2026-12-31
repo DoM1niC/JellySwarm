@@ -20,6 +20,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/media"
 	"git.3dns.eu/3DNS/instant-server/internal/probe"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/transcode"
 )
 
@@ -271,7 +272,8 @@ func (s *Server) discFiles(ctx context.Context, src *transcode.Source) ([]transc
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(4)
 	for n, f := range files {
-		g.Go(func() error {
+		g.Go(func() (err error) {
+			defer rescue.Error(s.Log, "Auslesen einer Disc", &err)
 			i, err := s.Probe.Probe(ctx, probe.Request{Source: &dto.MediaSourceInfo{Path: f, Protocol: dto.MediaProtocolFile}})
 			if err != nil {
 				return err

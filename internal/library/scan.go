@@ -19,6 +19,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/localize"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/resolve"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
@@ -72,7 +73,7 @@ func (x *scanner) background(f func()) {
 	x.watcher.mu.Lock()
 	defer x.watcher.mu.Unlock()
 	if x.ctx.Err() == nil {
-		x.wg.Go(f)
+		x.wg.Go(func() { rescue.Do(x.s.Log, "Hintergrundarbeit der Bibliotheken", f) })
 	}
 }
 
@@ -799,6 +800,7 @@ func (x *scanner) refreshAll(ctx context.Context, plans []*plan, progress func(f
 				slots <- struct{}{}
 				wg.Go(func() {
 					defer func() { <-slots }()
+					defer rescue.Log(x.s.Log, "Auffrischen") // refreshUnit fängt das meiste selbst
 					x.refreshUnit(ctx, p, u, func() { b.step(p) })
 				})
 			}

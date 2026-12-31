@@ -18,6 +18,7 @@ import (
 
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/resolve"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
@@ -131,30 +132,34 @@ func (x *scanner) settled(key string) {
 }
 
 func (x *scanner) workChanges() {
-	w := &x.watcher
-	for {
-		unlock, err := x.lock(x.ctx) // wartet auch das Ende eines Scans ab
-		w.mu.Lock()
-		var id dto.ID
-		var paths []string
-		for id, paths = range w.ready {
-			break
-		}
-		if err != nil || len(w.ready) == 0 {
-			w.working = false
-			w.mu.Unlock()
-			if err == nil {
-				unlock()
-			}
-			return
-		}
-		delete(w.ready, id)
-		w.mu.Unlock()
-		if err := x.changed(x.ctx, id, paths); err != nil && x.ctx.Err() == nil {
-			x.s.Log.Error("Änderungen nicht übernommen", "fehler", err)
-		}
-		unlock()
+	for x.workChange() {
 	}
+}
+
+// workChange liest die Änderungen einer Bibliothek ein; false, wenn keine mehr warten.
+func (x *scanner) workChange() (more bool) {
+	w := &x.watcher
+	unlock, err := x.lock(x.ctx) // wartet auch das Ende eines Scans ab
+	if err == nil {
+		defer unlock()
+	}
+	w.mu.Lock()
+	var id dto.ID
+	var paths []string
+	for id, paths = range w.ready {
+		break
+	}
+	if err != nil || len(w.ready) == 0 {
+		w.working = false
+		w.mu.Unlock()
+		return false
+	}
+	delete(w.ready, id)
+	w.mu.Unlock()
+	if err := rescue.Call(x.s.Log, "Einlesen von Änderungen", func() error { return x.changed(x.ctx, id, paths) }); err != nil && x.ctx.Err() == nil {
+		x.s.Log.Error("Änderungen nicht übernommen", "fehler", err)
+	}
+	return true
 }
 
 // reduce lässt weg, was in einem anderen Pfad liegt, und fasst viele Änderungen in einem Ordner zusammen.
@@ -445,15 +450,9 @@ func (x *scanner) listen(n *fsnotify.Watcher) {
 			if !ok {
 				return
 			}
-			if e.Op == fsnotify.Chmod {
-				continue
+			if e.Op != fsnotify.Chmod {
+				rescue.Do(x.s.Log, "Ordnerüberwachung", func() { x.heard(n, e) })
 			}
-			if e.Has(fsnotify.Create) && !resolve.IgnoredByName(e.Name) {
-				if st, err := os.Lstat(e.Name); err == nil && st.IsDir() {
-					x.wg.Go(func() { x.addWatches(n, e.Name) })
-				}
-			}
-			x.s.Changed(e.Name)
 		case err, ok := <-n.Errors:
 			if !ok {
 				return
@@ -463,9 +462,18 @@ func (x *scanner) listen(n *fsnotify.Watcher) {
 				continue
 			}
 			x.s.Log.Warn("Zu viele Änderungen auf einmal, die überwachten Ordner werden ganz gelesen")
-			x.overflow()
+			rescue.Do(x.s.Log, "Ordnerüberwachung", x.overflow)
 		}
 	}
+}
+
+func (x *scanner) heard(n *fsnotify.Watcher, e fsnotify.Event) {
+	if e.Has(fsnotify.Create) && !resolve.IgnoredByName(e.Name) {
+		if st, err := os.Lstat(e.Name); err == nil && st.IsDir() {
+			x.wg.Go(func() { rescue.Do(x.s.Log, "Ordnerüberwachung", func() { x.addWatches(n, e.Name) }) })
+		}
+	}
+	x.s.Changed(e.Name)
 }
 
 // overflow: Meldungen gingen verloren. Welche, ist unbekannt.

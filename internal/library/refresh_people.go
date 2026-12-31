@@ -9,6 +9,7 @@ import (
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 	"git.3dns.eu/3DNS/instant-server/internal/tasks"
 )
@@ -148,9 +149,11 @@ func (x *refresher) later(id dto.ID) {
 					case <-x.base.Done():
 						return
 					case id := <-x.pending:
-						if i, err := x.s.Store.Item(x.base, id); err == nil && i != nil && i.Image(dto.ImageTypePrimary, 0) != nil {
-							_, _ = x.s.LocalImage(x.base, i, dto.ImageTypePrimary, 0)
-						}
+						rescue.Do(x.s.Log, "Bild einer Person", func() {
+							if i, err := x.s.Store.Item(x.base, id); err == nil && i != nil && i.Image(dto.ImageTypePrimary, 0) != nil {
+								_, _ = x.s.LocalImage(x.base, i, dto.ImageTypePrimary, 0)
+							}
+						})
 					}
 				}
 			})

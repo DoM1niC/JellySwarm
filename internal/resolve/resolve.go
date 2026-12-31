@@ -17,6 +17,7 @@ import (
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/naming"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -87,7 +88,8 @@ func (r *Resolver) ResolvePlaylists(ctx context.Context, folder *store.Item) (*N
 	return r.resolveAll(ctx, folder.Path, folder, "playlists", nil)
 }
 
-func (r *Resolver) resolveAll(ctx context.Context, root string, as *store.Item, collectionType string, opts *dto.LibraryOptions) (*Node, error) {
+func (r *Resolver) resolveAll(ctx context.Context, root string, as *store.Item, collectionType string, opts *dto.LibraryOptions) (_ *Node, err error) {
+	defer rescue.Error(r.Log, "Einlesen von "+root, &err)
 	run := r.start(ctx, collectionType, opts)
 	top, list, err := run.top(root)
 	if err != nil {
@@ -348,6 +350,13 @@ func (r *run) children(parent *folder, entries []Entry) []*Node {
 	items, rest := r.resolveMany(list, parent, ctype)
 	nodes := make([]*Node, len(items)+len(rest))
 	r.each(len(nodes), func(i int) {
+		var err error
+		defer func() {
+			if err != nil { // was der Eintrag wäre, ist offen: Der ganze Ordner bleibt, wie er ist
+				r.miss(parent.item.Path, err)
+			}
+		}()
+		defer rescue.Error(r.log, "Einlesen von "+parent.item.Path, &err)
 		if i < len(items) {
 			if it := items[i]; r.finish(it, Entry{Path: it.Path}, parent) {
 				nodes[i] = r.node(it, parent)

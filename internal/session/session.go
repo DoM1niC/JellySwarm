@@ -14,6 +14,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -117,17 +118,11 @@ func New(d Deps) *Manager {
 func (m *Manager) worker() {
 	for f := range m.work {
 		func() {
-			defer m.guard("Hintergrundarbeit der Sitzungen")
+			defer rescue.Log(m.Log, "Hintergrundarbeit der Sitzungen")
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			f(ctx)
 		}()
-	}
-}
-
-func (m *Manager) guard(was string) {
-	if x := recover(); x != nil {
-		m.Log.Error("Absturz", "bei", was, "fehler", x)
 	}
 }
 

@@ -367,7 +367,26 @@ func TestChangedPathFails(t *testing.T) {
 	if b.item("Filme/B (2002)/B (2002).mkv") == nil {
 		t.Error("übrige Pfade nicht gelesen")
 	}
+
+	// Auch nach einem Absturz geht es mit der nächsten Änderung weiter.
+	b.file("Filme/C (2003)/C (2003).mkv")
+	path := filepath.Join(b.media, "Filme/C (2003)/C (2003).mkv")
+	b.scanner.fs = crashing{}
+	b.ReadNow(path)
+	b.wait("die Schlange läuft nach dem Absturz leer", func() bool {
+		b.scanner.watcher.mu.Lock()
+		defer b.scanner.watcher.mu.Unlock()
+		return !b.scanner.watcher.working
+	})
+	b.scanner.fs = nil
+	b.ReadNow(path)
+	b.wait("Änderung nach dem Absturz", func() bool { return b.item("Filme/C (2003)/C (2003).mkv") != nil })
 }
+
+type crashing struct{ resolve.Disk }
+
+func (crashing) ReadDir(string) ([]resolve.Entry, error) { panic("ReadDir") }
+func (crashing) Stat(string) (resolve.Entry, error)      { panic("Stat") }
 
 func TestReduce(t *testing.T) {
 	t.Parallel()

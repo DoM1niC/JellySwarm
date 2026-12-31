@@ -514,15 +514,39 @@ func TestQueueRefresh(t *testing.T) {
 		}
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if len(percent) < 3 || percent[0] != 0 || !slices.IsSortedFunc(percent[:len(percent)-1], func(a, b float64) int { return cmp.Compare(a, b) }) {
 		t.Error("Fortschritt:", percent)
 	}
+	mu.Unlock()
 	b.wait("Ende", func() bool { _, st := b.RefreshProgress(s.ID); return st == "Idle" })
 	e := b.must("Serien/Eins/Season 01/Eins S01E01.mkv")
 	l := p.last()
 	if e.SeriesName != "Eins" || l.SeriesName != "Eins" && l.Kind == dto.BaseItemKindEpisode {
 		t.Error("Angaben der Serie:", e.SeriesName, l)
+	}
+
+	// Stürzt ein Anbieter bei einer Folge ab, geht es mit den anderen und dem nächsten Auftrag weiter.
+	p.mu.Lock()
+	p.get = func(l metadata.Lookup) (*metadata.Result, error) {
+		if l.Kind == dto.BaseItemKindEpisode && dto.V(l.IndexNumber) == 1 {
+			panic("oh")
+		}
+		return answer(store.Item{Overview: "noch neuer"})(l)
+	}
+	p.mu.Unlock()
+	b.QueueRefresh(s.ID, o)
+	b.QueueRefresh(e.ID, o)
+	b.QueueRefresh(b.must("Serien/Eins/Season 01/Eins S01E02.mkv").ID, o)
+	b.wait("Schlange nach Abstürzen", func() bool {
+		q := &b.metadata.queue
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return !q.running && len(q.active) == 0
+	})
+	for n, want := range []string{"neu", "noch neuer", "noch neuer"} {
+		if i := b.must(fmt.Sprintf("Serien/Eins/Season 01/Eins S01E%02d.mkv", n+1)); i.Overview != want {
+			t.Errorf("Folge %d: %q, erwartet %q", n+1, i.Overview, want)
+		}
 	}
 }
 

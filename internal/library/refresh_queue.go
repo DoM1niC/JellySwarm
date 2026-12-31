@@ -3,13 +3,13 @@ package library
 import (
 	"cmp"
 	"context"
-	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -93,11 +93,7 @@ func (s *Service) RefreshProgress(id dto.ID) (percent *float64, status string) {
 }
 
 func (s *Service) work(ctx context.Context, n queued) {
-	defer func() {
-		if e := recover(); e != nil {
-			s.Log.Error("Absturz beim Aktualisieren", "eintrag", n.id.String(), "fehler", e, "stapel", string(debug.Stack()))
-		}
-	}()
+	defer rescue.Log(s.Log, "Aktualisieren von "+n.id.String())
 	i, err := s.Store.Item(ctx, n.id)
 	if err != nil || i == nil {
 		if err != nil && ctx.Err() == nil {
@@ -120,9 +116,11 @@ func (s *Service) work(ctx context.Context, n queued) {
 		}
 	}}
 	if n.o.Recursive && s.look(ctx, i) { // Neues und Verschwundenes zuerst
-		if i, err = s.Store.Item(ctx, n.id); err != nil || i == nil {
+		now, err := s.Store.Item(ctx, n.id)
+		if err != nil || now == nil {
 			return
 		}
+		i = now
 	}
 	t.run(ctx, i, 0, 100)
 }
@@ -243,6 +241,7 @@ func (t *treeRefresh) run(ctx context.Context, i *store.Item, depth int, part fl
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
+			defer rescue.Log(t.s.Log, "Aktualisieren von "+c.ID.String())
 			t.run(ctx, c, depth+1, each)
 		})
 	}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -258,6 +259,7 @@ var errStuck = errors.New("ffmpeg kommt bei den Vorschaubildern nicht voran")
 
 // watchFrames bricht ab, wenn in einem Zeitraum kein neues Bild dazugekommen ist.
 func watchFrames(ctx context.Context, cancel context.CancelCauseFunc, dir string, idle time.Duration) {
+	defer rescue.Log(nil, "Überwachen der Vorschaubilder")
 	t := time.NewTicker(idle)
 	defer t.Stop()
 	last := 0

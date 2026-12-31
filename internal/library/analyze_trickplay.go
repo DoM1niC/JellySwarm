@@ -15,6 +15,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/probe"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -49,7 +50,7 @@ func (x *analyzer) scanTrickplay(ctx context.Context, i *store.Item, o RefreshOp
 				case <-x.base.Done():
 					return
 				case j := <-x.background:
-					if err := x.refreshTrickplay(x.base, j.item, j.replace, j.opt); err != nil && x.base.Err() == nil {
+					if err := rescue.Call(x.s.Log, "Vorschau", func() error { return x.refreshTrickplay(x.base, j.item, j.replace, j.opt) }); err != nil && x.base.Err() == nil {
 						x.s.Log.Error("Vorschau nicht erstellt", "datei", j.item.Path, "fehler", err)
 					}
 				}

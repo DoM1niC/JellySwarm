@@ -27,6 +27,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/library"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -118,6 +119,7 @@ func (s *Service) background(f func(ctx context.Context)) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
+		defer rescue.Log(s.Log, "Verbindung zu einem anderen Server")
 		f(s.base)
 	}()
 }

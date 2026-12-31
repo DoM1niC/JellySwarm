@@ -19,6 +19,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/media"
 	"git.3dns.eu/3DNS/instant-server/internal/probe"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -147,12 +148,13 @@ func (s *Service) OpenStream(ctx context.Context, token string) (*LiveStream, er
 		return nil, ErrNotFound
 	}
 	s.streams.watch.Do(func() { s.wg.Go(s.watchStreams) })
-	unlock := s.streams.locks.lock(source)
-	l := s.joinStream(source)
-	if l == nil {
-		l, err = s.openStream(ctx, i, source)
-	}
-	unlock()
+	l, err := func() (*LiveStream, error) {
+		defer s.streams.locks.lock(source)()
+		if l := s.joinStream(source); l != nil {
+			return l, nil
+		}
+		return s.openStream(ctx, i, source)
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -253,6 +255,7 @@ func (s *Service) openOn(ctx context.Context, x tunedChannel, i *store.Item, sou
 	s.log.Info("Sender geöffnet", "sender", i.Name, "tuner", Host(x.tuner.Url), "geteilt", shared)
 	s.wg.Go(func() { // läuft weiter, auch wenn der erste Zuschauer schon wieder weg ist
 		defer close(l.ready)
+		defer rescue.Log(s.log, "Auslesen eines Senders")
 		ctx, cancel := context.WithTimeout(s.base, openTime)
 		defer cancel()
 		s.examine(ctx, &l.source, l.ID, q.OpenToken, l.manifest != nil)
@@ -419,7 +422,7 @@ func (s *Service) CloseStream(id string) {
 	}
 	if l.shared != nil {
 		if reading, _ := l.shared.activity(); reading {
-			time.AfterFunc(leaveTime, func() { s.closeIdle(time.Now()) })
+			time.AfterFunc(leaveTime, s.sweepStreams)
 			return
 		}
 	}
@@ -475,9 +478,13 @@ func (s *Service) watchStreams() {
 			s.streams.mu.Unlock()
 			return
 		case <-t.C:
-			s.closeIdle(time.Now())
+			s.sweepStreams()
 		}
 	}
+}
+
+func (s *Service) sweepStreams() {
+	rescue.Do(s.log, "Freigeben von Sendern", func() { s.closeIdle(time.Now()) })
 }
 
 func (s *Service) closeIdle(now time.Time) {

@@ -17,6 +17,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -97,11 +98,11 @@ func New(ctx context.Context, k *config.Manager, st *store.Store, bus *event.Bus
 func (s *Service) Start(streams func() (all, transcoding int)) {
 	s.wg.Go(func() { s.Load.run(s.ctx, streams) })
 	s.wg.Go(func() {
-		if err := s.importOnce(s.ctx); err != nil && s.ctx.Err() == nil {
+		if err := rescue.Call(s.Log, "Übernehmen früherer Wiedergaben", func() error { return s.importOnce(s.ctx) }); err != nil && s.ctx.Err() == nil {
 			s.Log.Error("Frühere Wiedergaben nicht übernommen", "fehler", err)
 		}
 		for t := time.NewTicker(24 * time.Hour); ; {
-			if err := s.tidy(s.ctx); err != nil && s.ctx.Err() == nil {
+			if err := rescue.Call(s.Log, "Aufräumen der Statistik", func() error { return s.tidy(s.ctx) }); err != nil && s.ctx.Err() == nil {
 				s.Log.Error("Wiedergabestatistik nicht aufgeräumt", "fehler", err)
 			}
 			select {
@@ -197,11 +198,7 @@ func countable(i *store.Item) bool {
 }
 
 func (s *Service) handle(live map[string]*running, r report) {
-	defer func() {
-		if x := recover(); x != nil {
-			s.Log.Error("Absturz in der Wiedergabestatistik", "fehler", x)
-		}
-	}()
+	defer rescue.Log(s.Log, "Wiedergabestatistik")
 	e, id := r.e, r.e.Session.Id
 	x := live[id]
 	if x != nil && (e.Item == nil || e.Item.ID != x.item) { // etwas anderes läuft, ohne dass ein Ende gemeldet wurde

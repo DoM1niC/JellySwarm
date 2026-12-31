@@ -23,6 +23,7 @@ import (
 
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 // Job ist ein laufender ffmpeg-Prozess (TranscodingJob).
@@ -386,6 +387,7 @@ func (m *Manager) ping(j *Job, checkIn bool) {
 }
 
 func (m *Manager) expired(j *Job) {
+	defer rescue.Log(m.log, "Beenden einer Umwandlung")
 	j.mu.Lock()
 	if left := j.timeout - time.Since(j.lastPing); left > 0 && j.Type != Progressive && !j.stopped {
 		j.timer = time.AfterFunc(left, func() { m.expired(j) })
@@ -409,7 +411,7 @@ func (m *Manager) killAll(deviceID, playSessionID, keep string) {
 		}
 		return eq(j.PlaySessionID, playSessionID)
 	}) {
-		wg.Go(func() { m.kill(j, false, j.Path != keep) })
+		wg.Go(func() { rescue.Do(m.log, "Beenden einer Umwandlung", func() { m.kill(j, false, j.Path != keep) }) })
 	}
 	wg.Wait()
 }
@@ -418,7 +420,7 @@ func (m *Manager) killAll(deviceID, playSessionID, keep string) {
 func (m *Manager) Close() {
 	var wg sync.WaitGroup
 	for _, j := range m.find(func(*Job) bool { return true }) {
-		wg.Go(func() { m.kill(j, true, true) })
+		wg.Go(func() { rescue.Do(m.log, "Beenden einer Umwandlung", func() { m.kill(j, true, true) }) })
 	}
 	wg.Wait()
 	m.bg.Wait()
@@ -445,6 +447,7 @@ func (m *Manager) kill(j *Job, closeLive, del bool) {
 	j.stop(m.d.Caps.PauseKey())
 	if del {
 		m.bg.Go(func() {
+			defer rescue.Log(m.log, "Löschen einer Umwandlung")
 			time.Sleep(m.deleteDelay) // wer noch liest, darf zu Ende lesen
 			m.deleteOutput(j)
 		})
@@ -703,7 +706,10 @@ func (m *Manager) start(ctx context.Context, st *State, src *Source, o *owner, e
 	m.report(j, st, progress{})
 
 	m.bg.Go(func() {
-		m.copyLog(j, st, pr, logFile, red)
+		defer rescue.Log(m.log, "Ende einer Umwandlung")
+		defer m.release(st)
+		rescue.Do(m.log, "Protokoll einer Umwandlung", func() { m.copyLog(j, st, pr, logFile, red) })
+		_, _ = io.Copy(io.Discard, pr) // nach einem Absturz liest sonst niemand mehr, und ffmpeg bliebe stehen
 		pr.Close()
 		logFile.Close()
 		_ = cmd.Wait()
@@ -717,7 +723,6 @@ func (m *Manager) start(ctx context.Context, st *State, src *Source, o *owner, e
 		} else {
 			m.log.Info("ffmpeg ist fertig", "job", j.ID)
 		}
-		m.release(st)
 	})
 
 	target := path
@@ -792,13 +797,15 @@ func (m *Manager) watch(j *Job, st *State) {
 				return
 			case <-tick.C:
 			}
-			o := m.d.Options()
-			if throttle {
-				j.pause(o.EnableThrottling && j.tooFarAhead(int64(max(o.ThrottleDelaySeconds, 60))), caps.PauseKey())
-			}
-			if clean && n%4 == 0 && o.EnableSegmentDeletion {
-				m.cleanSegments(j, int64(max(o.SegmentKeepSeconds, 20)))
-			}
+			rescue.Do(m.log, "Drosseln und Aufräumen", func() {
+				o := m.d.Options()
+				if throttle {
+					j.pause(o.EnableThrottling && j.tooFarAhead(int64(max(o.ThrottleDelaySeconds, 60))), caps.PauseKey())
+				}
+				if clean && n%4 == 0 && o.EnableSegmentDeletion {
+					m.cleanSegments(j, int64(max(o.SegmentKeepSeconds, 20)))
+				}
+			})
 		}
 	})
 }

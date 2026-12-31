@@ -10,6 +10,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/images"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -174,7 +175,7 @@ func (n *libraryNotifier) flush() {
 	if m == nil || len(added)+len(updated)+len(removed) == 0 {
 		return
 	}
-	defer m.guard("Meldung über Bibliotheksänderungen")
+	defer rescue.Log(m.Log, "Meldung über Bibliotheksänderungen")
 	for id := range added {
 		delete(updated, id)
 	}
@@ -376,7 +377,7 @@ func (n *userDataNotifier) flush() {
 	if m == nil {
 		return
 	}
-	defer m.guard("Meldung über Nutzerdaten")
+	defer rescue.Log(m.Log, "Meldung über Nutzerdaten")
 	for user, items := range l {
 		m.sendWhere(dto.SessionMessageTypeUserDataChanged, func() any {
 			ctx, cancel := context.WithTimeout(m.ctx, time.Minute)

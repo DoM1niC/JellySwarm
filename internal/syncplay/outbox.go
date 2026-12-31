@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -59,8 +60,10 @@ func (o *outbox) drain(sessionID string) {
 		o.queues[sessionID] = q[1:]
 		o.mu.Unlock()
 
-		ctx, cancel := context.WithTimeout(o.ctx, sendTimeout)
-		o.send(ctx, sessionID, q[0].kind, q[0].data)
-		cancel()
+		rescue.Do(o.log, "Nachricht von SyncPlay", func() {
+			ctx, cancel := context.WithTimeout(o.ctx, sendTimeout)
+			defer cancel()
+			o.send(ctx, sessionID, q[0].kind, q[0].data)
+		})
 	}
 }

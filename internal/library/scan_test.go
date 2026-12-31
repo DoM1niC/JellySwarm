@@ -689,7 +689,7 @@ func TestScanEmptiedFolder(t *testing.T) {
 	same(t, "eine Stunde später", b.count(movieRows), 1)
 }
 
-// failing meldet für einen Ordner Fehler (ValidateChildren_FailedEnumeration_DoesNotReconcileOrDeleteChildren).
+// failing meldet für einen Ordner Fehler (ValidateChildren_FailedEnumeration_DoesNotReconcileOrDeleteChildren); ohne err stürzt das Lesen ab.
 type failing struct {
 	resolve.Disk
 	path string
@@ -698,6 +698,9 @@ type failing struct {
 
 func (f failing) ReadDir(p string) ([]resolve.Entry, error) {
 	if p == f.path {
+		if f.err == nil {
+			panic("Lesen abgestürzt")
+		}
 		return nil, &fs.PathError{Op: "readdir", Path: p, Err: f.err}
 	}
 	return f.Disk.ReadDir(p)
@@ -711,7 +714,7 @@ func TestScanUnreadable(t *testing.T) {
 	before := b.dump()
 	b.delete("Serien/A/Season 1/A S01E02.mkv")
 	for _, dir := range []string{"Serien", "Serien/A", "Serien/A/Season 1"} {
-		for _, err := range []error{fs.ErrPermission, errors.New("Ein-/Ausgabefehler")} {
+		for _, err := range []error{fs.ErrPermission, errors.New("Ein-/Ausgabefehler"), nil} {
 			b.scanner.fs = failing{path: filepath.Join(b.media, dir), err: err}
 			b.clock += 2 * time.Hour
 			b.scan()
@@ -1063,6 +1066,17 @@ func TestFinishNames(t *testing.T) {
 	}
 	same(t, "Genres", names(dto.BaseItemKindGenre), []string{"Drama", "Krimi"})
 	same(t, "Studios", names(dto.BaseItemKindStudio), []string{"A24"})
+
+	// Stürzt das Auffrischen eines Namens ab, ist die Liste unvollständig: Sonst würde entfernt, was fehlt.
+	refresh := b.scanner.refreshItem
+	b.scanner.refreshItem = func(context.Context, *store.Item, RefreshOptions) (event.Reason, error) { panic("oh") }
+	if _, err := b.scanner.names(ctx, dto.BaseItemKindGenre, []string{"Drama", "Kaputt", "Krimi"}); err == nil {
+		t.Error("kein Fehler")
+	}
+	b.scanner.refreshItem = refresh
+	if _, err := b.scanner.names(ctx, dto.BaseItemKindGenre, []string{"Kaputt"}); err != nil {
+		t.Error("nach dem Absturz:", err)
+	}
 	same(t, "Reihen", names(dto.BaseItemKindBoxSet), []string{}) // nur wenn eingeschaltet
 	dir := NamePath(b.Config, dto.BaseItemKindGenre, "Krimi")
 	if _, err := os.Stat(dir); err != nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -59,7 +60,7 @@ func (s *Service) share(ctx context.Context, address, agent string) (*sharedStre
 	first := make(chan struct{})
 	s.wg.Go(func() {
 		defer close(x.done)
-		err := x.copy(run, f, res.Body, first)
+		err := rescue.Call(s.log, "Abruf eines Senders", func() error { return x.copy(run, f, res.Body, first) })
 		if err != nil && run.Err() == nil {
 			s.log.Warn("Sender abgebrochen", "quelle", Host(address), "fehler", err)
 		}

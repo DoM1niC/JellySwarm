@@ -607,6 +607,26 @@ func canonical(t *testing.T, v any) string {
 	return string(b)
 }
 
+// Stürzt der Versand einer Nachricht ab, folgen die nächsten trotzdem.
+func TestSendPanic(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		n := 0
+		o := outbox{ctx: t.Context(), log: slog.New(slog.DiscardHandler), queues: map[string][]message{},
+			send: func(context.Context, string, dto.SessionMessageType, any) {
+				if n++; n == 1 {
+					panic("oh")
+				}
+			}}
+		for range 3 {
+			o.put("s", dto.SessionMessageTypeSyncPlayCommand, nil)
+		}
+		synctest.Wait()
+		equal(t, "Versuche", n, 3)
+		equal(t, "Rückstau", len(o.queues), 0)
+	})
+}
+
 // Ein Empfänger, der nichts abnimmt, hält weder die Gruppe noch den Manager auf.
 func TestSlowReceiver(t *testing.T) {
 	t.Parallel()

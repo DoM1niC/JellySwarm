@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 // ByName liefert Genres, Studios oder Künstler, die in den Titeln aus f vorkommen. types sind die Arten aus ItemValues
@@ -187,6 +188,7 @@ func (s *Store) Filters(ctx context.Context, f *Query, was FilterPart) (r Filter
 	g.SetLimit(3)
 	liste := func(ziel *[]string, z frag) {
 		g.Go(func() (err error) {
+			defer rescue.Error(nil, "Lesen der Filter", &err)
 			*ziel, err = s.strings(ctx, z)
 			return err
 		})
@@ -202,7 +204,8 @@ func (s *Store) Filters(ctx context.Context, f *Query, was FilterPart) (r Filter
 		liste(&r.Genres, werte(2))
 		liste(&r.OfficialRatings, q(`SELECT DISTINCT e."OfficialRating" FROM "BaseItems" e WHERE ? AND e."OfficialRating" IS NOT NULL AND e."OfficialRating" <> '' ORDER BY e."OfficialRating"`, c))
 		r.Years = []int{}
-		g.Go(func() error {
+		g.Go(func() (err error) {
+			defer rescue.Error(nil, "Lesen der Filter", &err)
 			jahre := q(`SELECT DISTINCT e."ProductionYear" FROM "BaseItems" e WHERE ? AND e."ProductionYear" > 0 ORDER BY e."ProductionYear"`, c)
 			return s.each(ctx, jahre.s, jahre.a, func(z *sql.Rows) error {
 				var n int

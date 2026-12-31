@@ -20,6 +20,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/images"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -332,7 +333,8 @@ func (s *Service) LocalImage(ctx context.Context, i *store.Item, t dto.ImageType
 		defer s.metadata.wg.Done()
 		ctx, cancel := context.WithTimeout(s.metadata.base, fetchTimeout)
 		defer cancel()
-		r, err := s.convertImage(ctx, i.ID, t, n, b.Path)
+		var r store.Image
+		err := rescue.Call(s.Log, "Holen eines Bildes", func() (err error) { r, err = s.convertImage(ctx, i.ID, t, n, b.Path); return err })
 		if err != nil {
 			setMissing(key)
 			level := slog.LevelWarn

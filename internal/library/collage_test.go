@@ -426,6 +426,34 @@ func TestLocalImage(t *testing.T) {
 }
 
 // Bildadressen stammen auch aus NFO-Dateien: Der Server darf darüber nicht ins eigene Netz greifen.
+// Stürzt der Abruf ab, bekommen alle Wartenden einen Fehler, und der Eintrag bleibt nicht gesperrt.
+func TestLocalImagePanic(t *testing.T) {
+	t.Parallel()
+	s := imageService(t)
+	i := findItem(t, s, dto.BaseItemKindMovie, "Interstellar")
+	remote(t, s, i, "https://example.org/kaputt.jpg")
+	s.metadata.fetch = func(context.Context, string) ([]byte, error) {
+		time.Sleep(50 * time.Millisecond)
+		panic("oh")
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if b, err := s.LocalImage(t.Context(), i, dto.ImageTypePrimary, 0); err == nil {
+				t.Error("kein Fehler", b)
+			}
+		})
+	}
+	wg.Wait()
+	unlocked := make(chan bool)
+	go func() { s.Lock(i.ID)(); imageEdits.lock(i.ID)(); close(unlocked) }()
+	select {
+	case <-unlocked:
+	case <-time.After(10 * time.Second):
+		t.Error("der Eintrag bleibt gesperrt")
+	}
+}
+
 func TestLocalImageBlocked(t *testing.T) {
 	t.Parallel()
 	s := imageService(t)

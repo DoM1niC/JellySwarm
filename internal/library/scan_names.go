@@ -14,6 +14,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/localize"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -105,14 +106,12 @@ func (x *scanner) names(ctx context.Context, kind store.Kind, names []string) (l
 	var mu sync.Mutex
 	var errs []error
 	fresh := 0
-	x.each(ctx, names, func(name string) {
-		if name = strings.TrimSpace(name); name == "" {
-			return
-		}
+	ensure := func(name string) (i *store.Item, isNew bool, err error) {
+		defer rescue.Error(x.s.Log, "Auffrischen von "+name, &err)
 		k := strings.ToLower(name)
-		i, isNew, err := known[k], false, error(nil)
+		i = known[k]
 		if i == nil && foreign[k] && !own[k] {
-			return // nur Titel des verbundenen Servers nennen ihn, und dort hat er schon seinen Ordner
+			return nil, false, nil // nur Titel des verbundenen Servers nennen ihn, und dort hat er schon seinen Ordner
 		}
 		if i == nil {
 			i, err = x.named(ctx, kind, name)
@@ -123,6 +122,13 @@ func (x *scanner) names(ctx context.Context, kind store.Kind, names []string) (l
 		} else {
 			isNew = false
 		}
+		return i, isNew, err
+	}
+	x.each(ctx, names, func(name string) {
+		if name = strings.TrimSpace(name); name == "" {
+			return
+		}
+		i, isNew, err := ensure(name)
 		mu.Lock()
 		defer mu.Unlock()
 		if i != nil {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -147,7 +148,7 @@ func (f *feed) run() {
 }
 
 func (f *feed) step() {
-	defer f.m.guard("abonnierte Liste " + string(f.typ))
+	defer rescue.Log(f.m.Log, "abonnierte Liste "+string(f.typ))
 	jetzt, etwas := false, false
 	if f.poll != nil {
 		jetzt, etwas = f.poll()

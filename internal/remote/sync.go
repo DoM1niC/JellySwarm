@@ -17,6 +17,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
 	"git.3dns.eu/3DNS/instant-server/internal/metadata/online"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 	"git.3dns.eu/3DNS/instant-server/internal/tasks"
 )
@@ -87,7 +88,7 @@ func (s *Service) Sync(ctx context.Context, id dto.ID, progress func(percent flo
 	if x == nil {
 		return nil // inzwischen getrennt
 	}
-	err := (&run{s: s, x: x, progress: progress}).all(ctx)
+	err := rescue.Call(s.Log, "Abgleich mit "+x.Name, func() error { return (&run{s: s, x: x, progress: progress}).all(ctx) })
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -427,7 +428,7 @@ func each[T any](ctx context.Context, l []T, do func(context.Context, T) error) 
 		wg.Add(1)
 		go func() {
 			defer func() { <-slots; wg.Done() }()
-			if err := do(ctx, t); err != nil {
+			if err := rescue.Call(nil, "Abgleich", func() error { return do(ctx, t) }); err != nil {
 				cancel(err)
 			}
 		}()

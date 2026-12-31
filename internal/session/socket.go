@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -77,6 +78,7 @@ func (c *conn) write(b []byte) bool {
 func (c *conn) writer() {
 	defer close(c.done)
 	defer c.ws.CloseNow() // beendet auch das Lesen
+	defer rescue.Log(c.m.Log, "WebSocket")
 	t := time.NewTimer(keepAliveWarn)
 	defer t.Stop()
 	for {

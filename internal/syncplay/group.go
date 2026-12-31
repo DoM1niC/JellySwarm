@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -358,6 +359,7 @@ func (g *group) clearDeadline() {
 func (g *group) waitExpired() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	defer rescue.Log(g.log, "Warten von SyncPlay")
 	if g.deadline.IsZero() || time.Now().Before(g.deadline) {
 		return // inzwischen aufgehoben oder neu gesetzt
 	}

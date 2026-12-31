@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -179,7 +181,8 @@ func toolName(path string) string {
 // once fasst gleichzeitige Aufrufe mit demselben Schlüssel zusammen. Die Arbeit hängt nicht am Abbruch des ersten Aufrufers,
 // sonst verlören die übrigen ihr Ergebnis; sie ist durch die Zeitlimits der Prozesse begrenzt.
 func (s *Service) once(ctx context.Context, key string, work func(context.Context) (any, error)) (any, error) {
-	ch := s.flight.DoChan(key, func() (any, error) {
+	ch := s.flight.DoChan(key, func() (_ any, err error) {
+		defer rescue.Error(s.log, "Auslesen", &err) // singleflight beendete sonst den Server
 		inner, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		defer cancel()
 		defer context.AfterFunc(s.base, cancel)()

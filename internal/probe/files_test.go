@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -399,5 +401,23 @@ func TestExternalSubtitleContent(t *testing.T) {
 	}
 	if name, err := s.SubtitleCharset(t.Context(), source, &source.MediaStreams[0]); err != nil || name != "windows-1253" && name != "iso-8859-7" {
 		t.Error(name, err)
+	}
+}
+
+// Stürzt gemeinsame Arbeit ab, bekommen alle Wartenden einen Fehler, und der nächste Aufruf beginnt neu.
+func TestOncePanic(t *testing.T) {
+	t.Parallel()
+	s := newService(t, func(c *Config) { c.Log = slog.New(slog.DiscardHandler) })
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if v, err := s.once(t.Context(), "k", func(context.Context) (any, error) { time.Sleep(50 * time.Millisecond); panic("oh") }); err == nil {
+				t.Error("kein Fehler", v)
+			}
+		})
+	}
+	wg.Wait()
+	if v, err := s.once(t.Context(), "k", func(context.Context) (any, error) { return 1, nil }); v != 1 || err != nil {
+		t.Error(v, err)
 	}
 }

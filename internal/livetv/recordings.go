@@ -24,6 +24,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/metadata"
 	"git.3dns.eu/3DNS/instant-server/internal/present"
 	"git.3dns.eu/3DNS/instant-server/internal/probe"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 	"git.3dns.eu/3DNS/instant-server/internal/transcode"
 )
@@ -194,7 +195,15 @@ func (s *Service) fire(t Timer) {
 			delete(s.recordings.active, strings.ToLower(t.ID))
 			s.recordings.mu.Unlock()
 		}()
-		s.record(ctx, r)
+		if rescue.Call(s.log, "Aufnahme", func() error { s.record(ctx, r); return nil }) != nil {
+			_ = s.editTimer(t.ID, func(x *Timer) bool { // sonst begänne sie sofort von vorn
+				if x.Status == dto.RecordingStatusCompleted {
+					return false
+				}
+				x.Status = dto.RecordingStatusCancelled
+				return true
+			})
+		}
 	})
 }
 
@@ -211,7 +220,8 @@ func (s *Service) record(ctx context.Context, r *recording) {
 			s.recordings.mu.Unlock()
 		}
 	}
-	path, err := s.capture(ctx, r, t)
+	var path string
+	err := rescue.Call(s.log, "Aufnahme", func() (err error) { path, err = s.capture(ctx, r, t); return err })
 	s.recordings.mu.Lock()
 	stopped := r.stopped
 	s.recordings.mu.Unlock()
@@ -256,7 +266,7 @@ func (s *Service) record(ctx context.Context, r *recording) {
 	s.wg.Go(func() {
 		select {
 		case <-time.After(stillAfter):
-			s.still(path)
+			rescue.Do(s.log, "Standbild einer Aufnahme", func() { s.still(path) })
 		case <-s.base.Done():
 		}
 	})
@@ -322,6 +332,7 @@ func (s *Service) capture(ctx context.Context, r *recording, t Timer) (path stri
 	run, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
 	s.wg.Go(func() { // darf die Aufnahme nicht aufhalten
+		defer rescue.Log(s.log, "Angaben zu einer Aufnahme")
 		s.saveMetadata(run, &t, path, series)
 		s.recordingFolders(run)
 		s.keepUpTo(run, &t, path, series)
@@ -423,6 +434,8 @@ func (s *Service) encode(ctx context.Context, q *dto.MediaSourceInfo, path strin
 	logged := make(chan struct{})
 	go func() {
 		defer close(logged)
+		defer io.Copy(io.Discard, stderr) // sonst bliebe ffmpeg an voller Leitung hängen
+		defer rescue.Log(s.log, "Protokoll einer Aufnahme")
 		sc, written := bufio.NewScanner(stderr), 0
 		for sc.Scan() {
 			if written < 16<<20 { // Adressen von Teilstücken können Zugangsdaten enthalten
@@ -430,7 +443,6 @@ func (s *Service) encode(ctx context.Context, q *dto.MediaSourceInfo, path strin
 				written += n
 			}
 		}
-		_, _ = io.Copy(io.Discard, stderr)
 	}()
 	stop := context.AfterFunc(ctx, func() {
 		_, _ = io.WriteString(stdin, "q\n")
@@ -517,6 +529,7 @@ func (s *Service) RecordingFolders() (l []dto.VirtualFolderInfo) {
 func (s *Service) recordingFolders(ctx context.Context) {
 	s.recordings.folders.Lock()
 	defer s.recordings.folders.Unlock()
+	defer rescue.Log(s.log, "Eintragen der Aufnahmeordner")
 	if err := s.syncFolders(ctx); err != nil && ctx.Err() == nil {
 		s.log.Error("Aufnahmeordner nicht als Bibliothek eingetragen", "fehler", err)
 	}

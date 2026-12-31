@@ -306,6 +306,70 @@ func TestPausedStream(t *testing.T) {
 	}
 }
 
+// broken stürzt beim Lesen ab, nachdem einmal etwas kam.
+type broken struct {
+	io.ReadCloser
+	n int
+}
+
+func (b *broken) Read(p []byte) (int, error) {
+	if b.n++; b.n > 1 {
+		panic("Lesen abgestürzt")
+	}
+	return b.ReadCloser.Read(p)
+}
+
+type breaking struct{ on atomic.Bool }
+
+func (b *breaking) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil && b.on.Load() {
+		res.Body = &broken{ReadCloser: res.Body}
+	}
+	return res, err
+}
+
+// Stürzt das Abrufen eines Senders ab, endet nur dieser Strom: Leser und Tuner werden frei, danach läuft er wieder.
+func TestStreamPanic(t *testing.T) {
+	t.Parallel()
+	s, x, channels := setup(t, 1)
+	t.Cleanup(s.Close)
+	b := &breaking{}
+	s.client = &http.Client{Transport: b}
+	open := func() *LiveStream {
+		q, err := s.Sources(t.Context(), channels[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := s.OpenStream(t.Context(), q[0].OpenToken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	b.on.Store(true)
+	l := open()
+	<-l.shared.done
+	if r, err := l.Open(t.Context()); err == nil {
+		_, _ = io.Copy(io.Discard, r)
+		r.Close()
+	}
+	s.CloseStream(l.ID)
+	eventually(t, "Abruf bleibt offen", func() bool { return x.open.Load() == 0 })
+	if l, _ := filepath.Glob(filepath.Join(s.Config.Transcodes(), "*.ts")); len(l) != 0 {
+		t.Errorf("Datei bleibt liegen: %v", l)
+	}
+	b.on.Store(false)
+	r, err := open().Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := io.CopyN(io.Discard, r, 188*100); err != nil {
+		t.Error(err)
+	}
+}
+
 func addProgram(t *testing.T, s *Service, c *store.Item, id, name string, start, length time.Duration, edit func(i *store.Item)) *store.Item {
 	t.Helper()
 	at := time.Now().Add(start)
@@ -605,6 +669,26 @@ func TestRecordingPostProcess(t *testing.T) {
 	if s.Library.(*fakeLibrary).read.Load() != 1 {
 		t.Error("nach dem Abbruch gilt die Datei als bearbeitet")
 	}
+}
+
+type panicky struct{ fakeLibrary }
+
+func (*panicky) PauseWatch(...string) func() { panic("oh") }
+
+// Stürzt eine Aufnahme ab, folgt wie nach einem Fehler ein neuer Versuch, und der Tuner wird frei.
+func TestRecordingPanic(t *testing.T) {
+	t.Parallel()
+	s, x, c := setup(t, 1)
+	t.Cleanup(s.Close)
+	s.Library = &panicky{}
+	s.Start()
+	addProgram(t, s, c[0], "p", "Kaputt", -time.Minute, time.Hour, nil)
+	id, err := s.CreateTimer(t.Context(), Timer{ProgramID: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "kein neuer Versuch", func() bool { r, _ := s.Timer(id); return r.RetryCount == 1 && r.Status == dto.RecordingStatusNew })
+	eventually(t, "der Tuner bleibt belegt", func() bool { return x.opened.Load() > 0 && x.open.Load() == 0 })
 }
 
 func TestRecordingRetry(t *testing.T) {

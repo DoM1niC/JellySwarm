@@ -15,6 +15,7 @@ import (
 	"unicode/utf16"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 // Session ist die Sitzung, von der eine Anfrage kommt.
@@ -238,6 +239,7 @@ func (m *Manager) missing(g *group, sessionID string) {
 	x.away = time.AfterFunc(m.grace, func() {
 		m.membership.Lock()
 		defer m.membership.Unlock()
+		defer rescue.Log(g.log, "Verlassen von SyncPlay")
 		if g := m.groupOf(sessionID); g != nil && g.still(x) {
 			g.log.Info("SyncPlay: Sitzung kam nicht zurück", "session", sessionID)
 			m.leave(x.Session)

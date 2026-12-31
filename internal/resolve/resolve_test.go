@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -33,8 +34,12 @@ func newFS(paths ...string) *memFS {
 	return m
 }
 
+var errPanic = errors.New("Panik") // in bad: Das Lesen stürzt ab, statt einen Fehler zu melden
+
 func (m *memFS) ReadDir(path string) ([]Entry, error) {
-	if err := m.bad[path]; err != nil {
+	if err := m.bad[path]; err == errPanic {
+		panic(err)
+	} else if err != nil {
 		return nil, err
 	}
 	prefix := strings.TrimRight(path, "/") + "/"
@@ -433,6 +438,18 @@ func TestUnreadable(t *testing.T) {
 	m.bad["/f/A/.ignore"] = denied
 	if n = wantTree(t, m, "/f", "movies", "Movie /f/B/b.mkv"); !slices.Equal(n.Unreadable, []string{"/f/A"}) {
 		t.Errorf("unlesbar: %v", n.Unreadable)
+	}
+
+	// Stürzt das Einlesen eines Ordners ab, ist auch der Ordner darüber nicht sicher; die übrigen werden trotzdem gelesen.
+	m = newFS("/f/A/B/b.mkv", "/f/A/B/c.mkv", "/f/C/c1.mkv", "/f/C/c2.mkv")
+	m.bad["/f/A/B"] = errPanic
+	n, err := (&Resolver{FS: m, Parallel: 1, Log: slog.New(slog.DiscardHandler)}).Resolve(t.Context(), "/f", "movies", nil)
+	if err != nil || !Within("/f/A/B/b.mkv", n.Unreadable) || !slices.ContainsFunc(n.Children, func(n *Node) bool { return n.Item.Path == "/f/C" }) {
+		t.Errorf("nach einem Absturz: %+v, %v", n, err)
+	}
+	m.bad["/f"] = errPanic
+	if _, err := (&Resolver{FS: m, Log: slog.New(slog.DiscardHandler)}).Resolve(t.Context(), "/f", "movies", nil); err == nil {
+		t.Error("kein Fehler, obwohl die Bibliothek nicht gelesen ist")
 	}
 
 	r := &Resolver{FS: newFS("/leer/", "/x/metadata/a.mkv")}

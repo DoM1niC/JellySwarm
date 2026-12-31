@@ -14,6 +14,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 // Timer ist eine geplante, laufende oder fertige Aufnahme (TimerInfo), so wie sie in timers.json steht. Listen und Tabellen darin werden nie
@@ -299,17 +300,19 @@ func (s *Service) notify(kind, id string, program string) {
 func (s *Service) schedule() {
 	for {
 		wait := time.Minute
-		now := time.Now()
-		for _, t := range s.allTimers() {
-			if t.Status == dto.RecordingStatusCompleted || t.Status == dto.RecordingStatusCancelled || s.activePath(t.ID) != nil {
-				continue
+		rescue.Do(s.log, "Starten von Aufnahmen", func() {
+			now := time.Now()
+			for _, t := range s.allTimers() {
+				if t.Status == dto.RecordingStatusCompleted || t.Status == dto.RecordingStatusCancelled || s.activePath(t.ID) != nil {
+					continue
+				}
+				if d := t.begin().Sub(now); d > 0 {
+					wait = min(wait, d)
+				} else {
+					s.fire(t)
+				}
 			}
-			if d := t.begin().Sub(now); d > 0 {
-				wait = min(wait, d)
-			} else {
-				s.fire(t)
-			}
-		}
+		})
 		clock := time.NewTimer(wait)
 		select {
 		case <-s.base.Done():

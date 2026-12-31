@@ -9,6 +9,7 @@ import (
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/event"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -49,7 +50,7 @@ func (m *Manager) startAuto(s *sess, i dto.PlaybackProgressInfo, item *store.Ite
 }
 
 func (m *Manager) tick(s *sess, a *auto) {
-	defer m.guard("fortgeschriebene Wiedergabe")
+	defer rescue.Log(m.Log, "fortgeschriebene Wiedergabe")
 	s.op.Lock()
 	defer s.op.Unlock()
 	m.mu.Lock()
@@ -540,7 +541,7 @@ func (m *Manager) startChecks() {
 
 // checkIdle beendet Wiedergaben, von denen der Client nichts mehr hören lässt, an der zuletzt gemeldeten Stelle.
 func (m *Manager) checkIdle() {
-	defer m.guard("Leerlaufprüfung")
+	defer rescue.Log(m.Log, "Leerlaufprüfung")
 	m.mu.Lock()
 	var l []*sess
 	spielt := false
@@ -590,7 +591,7 @@ func (m *Manager) stopIdle(s *sess) {
 
 // checkInactive hält Wiedergaben an, die länger als erlaubt auf Pause stehen.
 func (m *Manager) checkInactive() {
-	defer m.guard("Pausenprüfung")
+	defer rescue.Log(m.Log, "Pausenprüfung")
 	grenze := time.Duration(m.Config.Server().InactiveSessionThreshold) * time.Minute
 	type ziel struct {
 		id, user string

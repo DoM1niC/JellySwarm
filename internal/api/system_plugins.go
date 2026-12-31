@@ -22,6 +22,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/metadata/online"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 // Einstellungsseiten und Bilder der eingebauten Plugins aus dem Quelltext von Jellyfin 12.4 (GPL-2.0), die LDAP-Seite aus
@@ -512,6 +513,7 @@ func (y *system) packages(ctx context.Context) []dto.PackageInfo {
 			continue
 		}
 		wg.Go(func() {
+			defer rescue.Log(y.Log, "Lesen eines Plugin-Katalogs")
 			l, err := fetchCatalog(ctx, q.Url)
 			if err != nil {
 				y.Log.Error("Plugin-Katalog nicht lesbar", "quelle", hostOf(q.Url), "fehler", err)

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -146,6 +148,7 @@ func (c *cache) sweep() {
 		return
 	}
 	go func() {
+		defer rescue.Log(nil, "Aufräumen des Zwischenspeichers")
 		_ = filepath.WalkDir(c.dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || !d.Type().IsRegular() {
 				return nil

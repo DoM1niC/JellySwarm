@@ -23,6 +23,7 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/metadata/local"
 	"git.3dns.eu/3DNS/instant-server/internal/metadata/online"
 	"git.3dns.eu/3DNS/instant-server/internal/probe"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -358,6 +359,7 @@ func (s *Service) RemoteImages(ctx context.Context, i *store.Item, q ImageQuery)
 	var wg sync.WaitGroup
 	for n, p := range sources {
 		wg.Go(func() {
+			defer rescue.Log(s.Log, "Bilder von "+p.name)
 			list, err := s.metadata.remoteImages(ctx, p, l)
 			if err != nil {
 				s.Log.Warn("Bild-Anbieter antwortet nicht", "anbieter", p.name, "eintrag", i.Name, "fehler", err)

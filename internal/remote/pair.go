@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -727,15 +728,19 @@ func (s *Service) meet(ctx context.Context, x *store.RemoteServer, first bool) [
 	for n, m := range l {
 		g.Go(func() error {
 			found[n] = Joined{Name: m.Name}
-			var k keyText
-			err := s.call(ctx, x, "POST", "/Instant/Peers/"+url.PathEscape(m.ServerId)+"/Introduce", nil, struct{}{}, &k, "")
-			var key secretKey
-			if err == nil {
-				key, err = parseKey(k.Key)
-			}
-			if err == nil {
+			err := rescue.Call(s.Log, "Verbinden mit "+m.Name, func() error {
+				var k keyText
+				err := s.call(ctx, x, "POST", "/Instant/Peers/"+url.PathEscape(m.ServerId)+"/Introduce", nil, struct{}{}, &k, "")
+				if err != nil {
+					return err
+				}
+				key, err := parseKey(k.Key)
+				if err != nil {
+					return err
+				}
 				_, found[n].Warning, err = s.join(ctx, key, true, p.Shared)
-			}
+				return err
+			})
 			if err != nil {
 				found[n].Error = err.Error()
 				s.Log.Debug("Server des Verbunds nicht verbunden", "server", m.Name, "über", x.Name, "fehler", err)

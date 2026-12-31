@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
+	"git.3dns.eu/3DNS/instant-server/internal/rescue"
 )
 
 const (
@@ -46,19 +47,21 @@ func (l *Load) Samples() dto.List[Sample] {
 func (l *Load) run(ctx context.Context, streams func() (all, transcoding int)) {
 	var last Sample
 	for t := time.NewTicker(loadEvery); ; {
-		x := measure()
-		if streams != nil {
-			x.Streams, x.Transcodes = streams()
-		}
-		if !last.Date.IsZero() {
-			x.since(&last)
-			l.mu.Lock()
-			if l.l = append(l.l, x); len(l.l) > loadKeep {
-				l.l = append([]Sample{}, l.l[len(l.l)-loadKeep:]...)
+		rescue.Do(nil, "Messen der Auslastung", func() {
+			x := measure()
+			if streams != nil {
+				x.Streams, x.Transcodes = streams()
 			}
-			l.mu.Unlock()
-		}
-		last = x
+			if !last.Date.IsZero() {
+				x.since(&last)
+				l.mu.Lock()
+				if l.l = append(l.l, x); len(l.l) > loadKeep {
+					l.l = append([]Sample{}, l.l[len(l.l)-loadKeep:]...)
+				}
+				l.mu.Unlock()
+			}
+			last = x
+		})
 		select {
 		case <-ctx.Done():
 			t.Stop()
