@@ -395,19 +395,52 @@ func TestFederation(t *testing.T) {
 	var k struct{ Ticket, Id string }
 	b.ask("POST", "/Instant/Tickets", admin, map[string]string{"ItemId": there.Id}, &k)
 	heat := find(b.items(admin, "includeItemTypes=Movie"), "Heat (aus NFO)")
+	for _, id := range []string{there.Id, heat.Id} {
+		if err := b.Store.SaveTrickplay(t.Context(), dto.MustID(id), dto.TrickplayInfoDto{Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 5, Interval: 10000, Bandwidth: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tiles := "/Videos/" + there.Id + "/Trickplay/320/tiles.m3u8?ApiKey=" + k.Ticket
 	for path, want := range map[string]int{
-		"/Videos/" + there.Id + "/stream.mp4?static=true&ApiKey=" + k.Ticket:       200,
-		"/Items/" + there.Id + "/Download?ApiKey=" + k.Ticket:                      200,
-		"/Items/" + heat.Id + "/Download?ApiKey=" + k.Ticket:                       401,
-		"/Items/" + there.Id + "/Download?ApiKey=" + k.Ticket[:len(k.Ticket)-2]:    401,
-		"/Items/" + there.Id + "?ApiKey=" + k.Ticket:                               401,
-		"/Users/Me?ApiKey=" + k.Ticket:                                             401,
-		"/System/Info?ApiKey=" + url.QueryEscape(k.Ticket):                         401,
-		"/Items/" + there.Id + "/Download?ApiKey=" + ticketPrefix + k.Ticket[3:40]: 401,
+		tiles:                                200,
+		tiles + "&mediaSourceId=" + there.Id: 200,
+		tiles + "&mediaSourceId=" + heat.Id:  401,
+		"/Videos/" + there.Id + "/" + there.Id + "/Subtitles/0/Stream.vtt?itemId=" + heat.Id + "&ApiKey=" + k.Ticket:                                  401,
+		"/Videos/" + there.Id + "/stream.mp4?static=true&live%C5%BFtreamId=x&ApiKey=" + k.Ticket:                                                      401,
+		"/Videos/" + there.Id + "/stream.mp4?static=true&playSessionId=eigene&mediaSourceId=" + dto.MustID(there.Id).Dashed() + "&ApiKey=" + k.Ticket: 200,
+		"/Videos/" + there.Id + "/stream.mp4?static=true&ApiKey=" + k.Ticket:                                                                          200,
+		"/Items/" + there.Id + "/Download?ApiKey=" + k.Ticket:                                                                                         200,
+		"/Items/" + heat.Id + "/Download?ApiKey=" + k.Ticket:                                                                                          401,
+		"/Items/" + there.Id + "/Download?ApiKey=" + k.Ticket[:len(k.Ticket)-2]:                                                                       401,
+		"/Items/" + there.Id + "?ApiKey=" + k.Ticket:                                                                                                  401,
+		"/Users/Me?ApiKey=" + k.Ticket:                                                                                                                401,
+		"/System/Info?ApiKey=" + url.QueryEscape(k.Ticket):                                                                                            401,
+		"/Items/" + there.Id + "/Download?ApiKey=" + ticketPrefix + k.Ticket[3:40]:                                                                    401,
 	} {
 		if st, _, _ := b.get(path); st != want {
 			t.Errorf("Karte %s: %d statt %d", path, st, want)
 		}
+	}
+	for plays, want := range map[string]int{"playSessionId=eigene": 204, "playSessionId=fremde": 401, "playSessionId=fremde&playSessionId=eigene": 401, "": 401} {
+		if st, _, _ := call(t, b.h, "DELETE", "/Videos/ActiveEncodings?deviceId=x&"+plays+"&ApiKey="+k.Ticket, "", ""); st != want {
+			t.Errorf("Karte beendet %q: %d statt %d", plays, st, want)
+		}
+	}
+	// Sie endet mit dem Zugang, mit dem sie geholt wurde
+	b.ask("POST", "/Auth/Keys?app=Karten", admin, nil, nil)
+	var keys dto.AuthenticationInfoQueryResult
+	b.ask("GET", "/Auth/Keys", admin, nil, &keys)
+	key := keys.Items[len(keys.Items)-1].AccessToken
+	d, err := b.Store.DeviceByToken(t.Context(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ask("POST", "/Instant/Tickets?userId="+d.UserID.String(), key, map[string]string{"ItemId": there.Id}, &k)
+	for _, want := range []int{200, 401} {
+		if st, _, _ := b.get("/Items/" + there.Id + "/Download?ApiKey=" + k.Ticket); st != want {
+			t.Errorf("Karte eines Schlüssels: %d statt %d", st, want)
+		}
+		b.ask("DELETE", "/Auth/Keys/"+key, admin, nil, nil)
 	}
 
 	// Ändern geht nur dort, wo der Titel liegt

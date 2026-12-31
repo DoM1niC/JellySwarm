@@ -83,6 +83,7 @@ func (m *Manager) Login(ctx context.Context, u *store.User, i Info) (dto.Authent
 	if err := m.Store.SaveDevice(ctx, d); err != nil {
 		return r, err
 	}
+	i.Token = d.AccessToken
 	id, err := m.Activity(ctx, i, u)
 	if err != nil {
 		return r, err
@@ -102,7 +103,30 @@ func (m *Manager) Logout(ctx context.Context, d *store.Device) error {
 	}
 	m.Log.Info("Token abgemeldet", "benutzer", d.UserID, "programm", d.AppName)
 	m.endWhere(func(s *sess) bool { return s.user == d.UserID && strings.EqualFold(s.deviceID, d.DeviceID) })
+	m.EndToken(d.AccessToken)
 	return nil
+}
+
+// EndToken trennt alle Verbindungen, die mit diesem Zugang geöffnet wurden, gleich welche Gerätekennung sie nennen. Sitzungen enden mit ihrer
+// letzten Verbindung.
+func (m *Manager) EndToken(token string) {
+	if token == "" {
+		return
+	}
+	m.mu.Lock()
+	var l []*conn
+	for _, s := range m.sessions {
+		for _, c := range s.socks {
+			if c.token == token {
+				l = append(l, c)
+			}
+		}
+	}
+	m.mu.Unlock()
+	for _, c := range l {
+		c.close(byeCode, byeText)
+	}
+	m.endWhere(func(s *sess) bool { return s.token == token && len(s.socks) == 0 })
 }
 
 // LogoutToken ist Logout zu einem Token; ein unbekanntes ist kein Fehler.

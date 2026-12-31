@@ -111,11 +111,11 @@ func (s *Server) authHandler() http.Handler {
 	})
 }
 
-// caller bestimmt den Absender einer Anfrage außerhalb der API mit denselben Regeln wie dort.
+// caller bestimmt den Absender einer Anfrage außerhalb der API mit denselben Regeln wie dort. Karten gelten hier nicht.
 func (s *Server) caller(r *http.Request) (auth.Caller, error) {
 	c := &Ctx{R: r, S: s, Client: s.Net.ClientOf(r), query: newQuery(r.URL.RawQuery)}
 	var err error
-	if c.Auth, err = s.identify(r.Context(), r, c.query); err != nil {
+	if c.Auth, err = s.identify(r.Context(), r, c.query, false); err != nil {
 		return auth.Caller{}, err
 	}
 	if err = s.allow(c, angemeldet); err != nil {

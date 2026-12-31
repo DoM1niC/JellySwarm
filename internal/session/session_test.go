@@ -142,7 +142,7 @@ func (e *umgebung) benutzer(name string, f func(*store.User)) *store.User {
 
 func (e *umgebung) sitzung(geraet string, u *store.User) string {
 	e.t.Helper()
-	id, err := e.Activity(e.t.Context(), Info{"Test", "1", geraet, "Gerät " + geraet, "127.0.0.1"}, u)
+	id, err := e.Activity(e.t.Context(), Info{"Test", "1", geraet, "Gerät " + geraet, "127.0.0.1", ""}, u)
 	e.ok(err)
 	return id
 }
@@ -292,7 +292,7 @@ func TestSessionLimit(t *testing.T) {
 func TestLogin(t *testing.T) {
 	t.Parallel()
 	e := neu(t, nil)
-	voll := Info{"App", "1.0", "geraet", "Name", "127.0.0.1"}
+	voll := Info{"App", "1.0", "geraet", "Name", "127.0.0.1", ""}
 	for name, f := range map[string]func(*Info){"Client": func(i *Info) { i.Client = "" }, "Version": func(i *Info) { i.Version = "" }, "DeviceID": func(i *Info) { i.DeviceID = "" },
 		"Device": func(i *Info) { i.Device = "" }, "zu lang": func(i *Info) { i.Device = strings.Repeat("x", maxField+1) }} {
 		i := voll
@@ -333,7 +333,7 @@ func TestLoginLimits(t *testing.T) {
 	u := e.benutzer("kind", func(u *store.User) {
 		u.Policy.EnableAllDevices, u.Policy.EnabledDevices, u.Policy.MaxActiveSessions = false, []string{"TV", "Tablet"}, 1
 	})
-	i := Info{"App", "1.0", "fremd", "Name", "127.0.0.1"}
+	i := Info{"App", "1.0", "fremd", "Name", "127.0.0.1", ""}
 	_, err := e.Login(t.Context(), u, i)
 	e.will(err, ErrDeviceDenied)
 	i.DeviceID = "tv"
@@ -358,7 +358,7 @@ func TestLoginLimits(t *testing.T) {
 func TestLogoutKeepsOthers(t *testing.T) {
 	t.Parallel()
 	e := neu(t, nil)
-	i := Info{"App", "1.0", "tv", "Name", "127.0.0.1"}
+	i := Info{"App", "1.0", "tv", "Name", "127.0.0.1", ""}
 	anna := e.benutzer("anna", nil)
 	a, err := e.Login(t.Context(), anna, i)
 	e.ok(err)
@@ -375,9 +375,9 @@ func TestDevicesAreCheckedAfterPolicyChange(t *testing.T) {
 	t.Parallel()
 	e := neu(t, nil)
 	u := e.benutzer("anna", nil)
-	tv, err := e.Login(t.Context(), u, Info{"App", "1.0", "tv", "TV", ""})
+	tv, err := e.Login(t.Context(), u, Info{"App", "1.0", "tv", "TV", "", ""})
 	e.ok(err)
-	tab, err := e.Login(t.Context(), u, Info{"App", "1.0", "tablet", "Tablet", ""})
+	tab, err := e.Login(t.Context(), u, Info{"App", "1.0", "tablet", "Tablet", "", ""})
 	e.ok(err)
 	h := e.horche(tv.SessionInfo.Id, u)
 	u.Policy.EnableAllDevices, u.Policy.EnabledDevices = false, []string{"TV"}
@@ -430,7 +430,7 @@ func TestShutdown(t *testing.T) {
 	if h.c.code != websocket.StatusNormalClosure {
 		t.Error(h.c.code)
 	}
-	if _, err := e.Activity(t.Context(), Info{"Test", "1", "tv", "TV", ""}, e.admin); err == nil {
+	if _, err := e.Activity(t.Context(), Info{"Test", "1", "tv", "TV", "", ""}, e.admin); err == nil {
 		t.Error("Sitzung nach dem Ende")
 	}
 	e.Close()

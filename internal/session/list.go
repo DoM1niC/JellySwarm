@@ -30,6 +30,7 @@ type sess struct {
 	client, version, deviceID, name string
 	customName                      bool
 	remote                          string
+	token                           string // Zugang der letzten Anfrage
 	user                            dto.ID
 	userName, imageTag              string
 	extra                           []dto.SessionUserInfo
@@ -120,7 +121,7 @@ func (m *Manager) activity(ctx context.Context, i Info, u *store.User) (*sess, e
 		m.mu.Unlock()
 		return nil, errClosed
 	}
-	s.remote, s.client, s.version = i.Remote, i.Client, i.Version
+	s.remote, s.client, s.version, s.token = i.Remote, i.Client, i.Version, i.Token
 	if !s.customName {
 		s.name = cmp.Or(i.Device, "Network Device")
 	}

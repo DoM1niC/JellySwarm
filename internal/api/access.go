@@ -19,6 +19,7 @@ type Identity struct {
 	Valid                                    bool // Token gültig und Konto nicht gesperrt
 	User                                     *store.User
 	Row                                      *store.Device
+	key                                      *store.APIKey
 	ticket                                   *ticket // Zugang nur zu einem Titel, siehe tickets.go
 }
 
@@ -91,13 +92,20 @@ func (s *Server) claims(r *http.Request, query map[string][]string) Identity {
 	return i
 }
 
-// identify prüft das Token (AuthorizationContext + AuthService).
-func (s *Server) identify(ctx context.Context, r *http.Request, query map[string][]string) (Identity, error) {
+// identify prüft das Token (AuthorizationContext + AuthService). Karten zählen nur mit tickets; wer sie annimmt, muss auch ticket.allows fragen.
+func (s *Server) identify(ctx context.Context, r *http.Request, query map[string][]string, tickets bool) (Identity, error) {
 	i := s.claims(r, query)
 	if i.Token == "" {
 		return i, nil
 	}
-	if t, ok := s.openTicket(ctx, i.Token); ok {
+	if strings.HasPrefix(i.Token, ticketPrefix) {
+		if !tickets {
+			return i, nil
+		}
+		t, err := s.openTicket(ctx, i.Token)
+		if err != nil || t == nil {
+			return i, err
+		}
 		return s.identifyTicket(ctx, i, t, query)
 	}
 	d, err := s.Store.DeviceByToken(ctx, i.Token)
@@ -110,7 +118,7 @@ func (s *Server) identify(ctx context.Context, r *http.Request, query map[string
 		if err != nil || k == nil {
 			return i, err
 		}
-		i.IsAPIKey, i.Valid = true, true
+		i.IsAPIKey, i.Valid, i.key = true, true, k
 		i.Client = k.Name
 		if leer(i.DeviceID) {
 			i.DeviceID = s.ID

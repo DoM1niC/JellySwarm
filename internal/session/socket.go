@@ -30,9 +30,10 @@ const (
 
 // conn ist eine WebSocket-Verbindung. Gesendet wird nur über die Warteschlange, damit eine langsame Verbindung niemanden aufhält; läuft sie voll, wird getrennt.
 type conn struct {
-	m    *Manager
-	ws   *websocket.Conn
-	user dto.ID // leer bei API-Schlüsseln
+	m     *Manager
+	ws    *websocket.Conn
+	user  dto.ID // leer bei API-Schlüsseln
+	token string
 
 	out  chan []byte
 	quit chan struct{}
@@ -191,7 +192,7 @@ func (m *Manager) Socket(w http.ResponseWriter, r *http.Request, i Info, u *stor
 	}
 	ws.SetReadLimit(maxMessage)
 	jetzt := time.Now()
-	c := &conn{m: m, ws: ws, out: make(chan []byte, queueSize), quit: make(chan struct{}), done: make(chan struct{}), last: jetzt, alive: jetzt}
+	c := &conn{m: m, ws: ws, token: i.Token, out: make(chan []byte, queueSize), quit: make(chan struct{}), done: make(chan struct{}), last: jetzt, alive: jetzt}
 	if u != nil {
 		c.user = u.ID
 	}

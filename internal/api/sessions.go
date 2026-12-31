@@ -55,7 +55,7 @@ func done(c *Ctx, err error) error {
 }
 
 func (c *Ctx) sessionInfo() session.Info {
-	return session.Info{Client: c.Auth.Client, Version: c.Auth.Version, DeviceID: c.Auth.DeviceID, Device: c.Auth.Device, Remote: c.Client.IP.String()}
+	return session.Info{Client: c.Auth.Client, Version: c.Auth.Version, DeviceID: c.Auth.DeviceID, Device: c.Auth.Device, Remote: c.Client.IP.String(), Token: c.Auth.Token}
 }
 
 // session liefert die ID der Sitzung, zu der die Anfrage gehört, und legt sie bei Bedarf an (RequestHelpers.GetSessionId).

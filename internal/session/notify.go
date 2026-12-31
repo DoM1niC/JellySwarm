@@ -72,7 +72,10 @@ func (m *Manager) userChanged(e event.UserChanged) {
 		delete(m.touched, u.ID)
 		m.mu.Unlock()
 		return
-	case e.Created, e.Password, e.Lockout:
+	case u.Policy.IsDisabled:
+		m.endWhere(func(s *sess) bool { return s.user == u.ID })
+	}
+	if e.Created || e.Password || e.Lockout {
 		return
 	}
 	m.mu.Lock()

@@ -160,9 +160,11 @@ func (s *Server) createKey(c *Ctx) error {
 }
 
 func (s *Server) revokeKey(c *Ctx) error {
-	if err := s.Store.DeleteAPIKey(c.R.Context(), c.Str("key")); err != nil {
+	key := c.Str("key")
+	if err := s.Store.DeleteAPIKey(c.R.Context(), key); err != nil {
 		return err
 	}
+	s.Sessions.EndToken(key)
 	return c.NoContent()
 }
 

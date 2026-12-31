@@ -415,6 +415,11 @@ func (s *Store) DeviceByToken(ctx context.Context, token string) (*Device, error
 	return one(s.devices(ctx, `WHERE d."AccessToken" = ?`, token))
 }
 
+// DeviceByID sucht die Anmeldung einer Zeile.
+func (s *Store) DeviceByID(ctx context.Context, id int64) (*Device, error) {
+	return one(s.devices(ctx, `WHERE d."Id" = ?`, id))
+}
+
 // Devices liest Anmeldungen, jüngste zuerst; leere Angaben filtern nicht.
 func (s *Store) Devices(ctx context.Context, user dto.ID, deviceID string) ([]*Device, error) {
 	q, args := `WHERE 1 = 1`, []any{}
@@ -484,6 +489,11 @@ func (s *Store) apiKeys(ctx context.Context, where string, args ...any) ([]*APIK
 // APIKeyByToken sucht einen Schlüssel.
 func (s *Store) APIKeyByToken(ctx context.Context, token string) (*APIKey, error) {
 	return one(s.apiKeys(ctx, `WHERE "AccessToken" = ?`, token))
+}
+
+// APIKeyByID sucht den Schlüssel einer Zeile.
+func (s *Store) APIKeyByID(ctx context.Context, id int64) (*APIKey, error) {
+	return one(s.apiKeys(ctx, `WHERE "Id" = ?`, id))
 }
 
 // CreateAPIKey legt einen Schlüssel an.

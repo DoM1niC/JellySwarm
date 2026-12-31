@@ -427,7 +427,7 @@ func (s *Service) direct(ctx context.Context, x *store.RemoteServer, id dto.ID, 
 
 // ticket holt eine Karte, mit der ein Client genau diesen einen Titel abspielen darf.
 func (s *Service) ticket(ctx context.Context, x *store.RemoteServer, id dto.ID, client string, c Caller) (string, error) {
-	key := client + "|" + id.String() + "|" + dto.MD5ID(c.Token+"|"+c.DeviceID).String()
+	key := client + "|" + id.String() + "|" + dto.MD5ID(c.Token+"|"+c.DeviceID+"|"+x.Token).String() // mit unserem Zugang dort endet auch die Karte
 	now := time.Now()
 	s.plays.mu.Lock()
 	s.plays.prune(now)

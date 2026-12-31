@@ -32,7 +32,10 @@ var (
 )
 
 // Info sind die Angaben, mit denen sich ein Client meldet.
-type Info struct{ Client, Version, DeviceID, Device, Remote string }
+type Info struct {
+	Client, Version, DeviceID, Device, Remote string
+	Token                                     string // sein Zugang; mit ihm enden Sitzung und Verbindungen. Nie ins Protokoll.
+}
 
 // Deps sind die Dienste, die der Manager braucht. Nötig sind Config, Store und ServerID, alles andere darf fehlen.
 type Deps struct {

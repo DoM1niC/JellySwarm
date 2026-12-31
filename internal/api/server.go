@@ -265,13 +265,19 @@ func (s *Server) dispatch(c *Ctx, pfad string) {
 		c.Op = rt.Operation
 	}
 	var err error
-	if c.Auth, err = s.identify(c.R.Context(), c.R, c.query); err != nil {
+	if c.Auth, err = s.identify(c.R.Context(), c.R, c.query, !socket); err != nil {
 		s.fail(c, err)
 		return
 	}
-	if t := c.Auth.ticket; t != nil && (rt == nil || !t.allows(c)) {
-		s.fail(c, &Error{Status: http.StatusUnauthorized, leer: true})
-		return
+	if t := c.Auth.ticket; t != nil {
+		ok, err := t.allows(c)
+		if err == nil && !ok {
+			err = &Error{Status: http.StatusUnauthorized, leer: true}
+		}
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
 	}
 	regeln := angemeldet
 	if rt != nil {

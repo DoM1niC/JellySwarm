@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"git.3dns.eu/3DNS/instant-server/internal/auth"
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/dto"
@@ -719,8 +721,19 @@ func TestKeysAndDevices(t *testing.T) {
 	e.do(200, "GET", "/Users/Me", tok, "")
 	e.do(204, "DELETE", "/Devices"+id, e.admin, "")
 	e.do(401, "GET", "/Users/Me", tok, "")
+	ws, _, err := websocket.Dial(t.Context(), strings.Replace(e.h.URL, "http", "ws", 1)+"/socket?ApiKey="+key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
 	e.do(204, "DELETE", "/Auth/Keys/"+key, e.admin, "")
 	e.do(401, "GET", "/Devices", key, "")
+	for err == nil { // mit dem Schlüssel endet auch, was damit offen ist
+		_, _, err = ws.Read(t.Context())
+	}
+	if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+		t.Error(err)
+	}
 }
 
 // Die Antworten stammen von einem echten Jellyfin 12.4.
@@ -846,6 +859,20 @@ func TestAuthHandler(t *testing.T) {
 	} {
 		if st, _, b := call(t, h, x.methode, x.pfad, x.tok, ""); st != x.status {
 			t.Errorf("%s: %d statt %d: %s", x.pfad, st, x.status, b)
+		}
+	}
+	// Karten gelten nur für die Wiedergabe
+	d, err := e.Store.DeviceByToken(t.Context(), e.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	karte, _, err := e.newTicket(t.Context(), dto.NewID(), d.UserID, Identity{Row: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range [][2]string{{"GET", "/sso/OID/Get"}, {"POST", "/sso/OID/Add/neu"}, {"GET", "/sso/OID/links/" + d.UserID.String()}, {"POST", "/Ldap/TestServerBind"}} {
+		if st, _, b := call(t, h, x[0], x[1]+"?ApiKey="+karte, "", "{}"); st != 401 {
+			t.Errorf("Karte %s: %d %s", x[1], st, b)
 		}
 	}
 	n := config.Clone(e.Config.Network())

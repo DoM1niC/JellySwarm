@@ -43,7 +43,7 @@ type netz struct {
 func (e *umgebung) netz(u *store.User) *netz {
 	r := &rohr{make(chan net.Conn), make(chan struct{})}
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		if err := e.Socket(w, q, Info{"Test", "1", q.URL.Query().Get("geraet"), "Test", "127.0.0.1"}, u); err != nil {
+		if err := e.Socket(w, q, Info{"Test", "1", q.URL.Query().Get("geraet"), "Test", "127.0.0.1", q.URL.Query().Get("token")}, u); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 	})}
@@ -182,6 +182,37 @@ func TestSocketClose(t *testing.T) {
 }
 
 // Eine Verbindung, die nicht liest, hält niemanden auf und wird getrennt.
+// Eine Verbindung endet mit dem Zugang, über den sie geöffnet wurde, auch wenn sie eine andere Gerätekennung nennt.
+func TestSocketEndsWithToken(t *testing.T) {
+	t.Parallel()
+	blase(t, func(t *testing.T) {
+		e := neu(t, nil)
+		n := e.netz(e.admin)
+		r, err := e.Login(t.Context(), e.admin, Info{"App", "1.0", "tv", "TV", "", ""})
+		e.ok(err)
+		ende := func(ws *websocket.Conn) {
+			t.Helper()
+			if _, _, err := ws.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+				t.Error(err)
+			}
+			synctest.Wait()
+		}
+		ws, bleibt := n.verbinde("anderes&token="+r.AccessToken), n.verbinde("drittes&token=b")
+		n.lies(ws)
+		n.lies(bleibt)
+		e.ok(e.LogoutToken(t.Context(), r.AccessToken))
+		if ende(ws); e.anzahl() != 1 {
+			t.Errorf("%d Sitzungen nach dem Abmelden", e.anzahl())
+		}
+		u := *e.admin
+		u.Policy.IsDisabled = true
+		e.Bus.Publish(event.UserChanged{User: &u, Lockout: true})
+		if ende(bleibt); e.anzahl() != 0 {
+			t.Errorf("%d Sitzungen nach dem Sperren", e.anzahl())
+		}
+	})
+}
+
 func TestSlowSocketIsDropped(t *testing.T) {
 	t.Parallel()
 	blase(t, func(t *testing.T) {
