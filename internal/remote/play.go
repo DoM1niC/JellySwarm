@@ -6,11 +6,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,10 +133,14 @@ func (s *Service) stopEncoding(ctx context.Context, p play, id string) {
 // StopEncoding beendet die Umwandlung einer Wiedergabe, falls sie auf einem anderen Server läuft.
 func (s *Service) StopEncoding(ctx context.Context, playSessionID string) {
 	s.plays.mu.Lock()
+	var c play
 	p := s.plays.m[playSessionID]
+	if p != nil {
+		c = *p
+	}
 	s.plays.mu.Unlock()
 	if p != nil {
-		s.stopEncoding(ctx, *p, playSessionID)
+		s.stopEncoding(ctx, c, playSessionID)
 	}
 }
 
@@ -301,22 +305,25 @@ func join(path, query string) string {
 	return path + "?" + query
 }
 
-// inbound stellt eine Adresse des anderen Servers auf diesen um: Kennungen, Zugang und Rechnername.
+// inbound stellt eine Adresse des anderen Servers auf diesen um: Kennungen, Zugang und Rechnername. Führt sie woandershin, kommt nichts zurück.
 func (s *Service) inbound(ctx context.Context, x *store.RemoteServer, t, token string) string {
 	if t == "" {
 		return ""
 	}
 	u, err := url.Parse(t)
-	if err != nil {
+	if err != nil || u.Opaque != "" || u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" || (u.Scheme != "") != (u.Host != "") {
 		return ""
 	}
 	p := u.EscapedPath()
 	if u.Host != "" {
 		b, err := url.Parse(x.URL)
 		if err != nil || !strings.EqualFold(b.Host, u.Host) {
-			return t // eine fremde Adresse, etwa eines Untertiteldienstes
+			return ""
 		}
 		p = strings.TrimPrefix(p, b.EscapedPath())
+	}
+	if strings.HasPrefix(p, "//") {
+		return "" // Browser lesen das als Rechnername
 	}
 	parts := strings.Split(p, "/")
 	for n := range parts {
@@ -507,8 +514,30 @@ func (s *Service) reachable(ctx context.Context, host string) bool {
 // Kopfzeilen, die ein Proxy weiterreicht.
 var (
 	forward  = []string{"Accept", "Range", "If-Range", "If-None-Match", "If-Modified-Since"}
-	backward = []string{"Content-Type", "Content-Range", "Accept-Ranges", "Etag", "Last-Modified", "Cache-Control", "Content-Disposition", "Expires", "Retry-After"}
+	backward = []string{"Content-Range", "Accept-Ranges", "Etag", "Last-Modified", "Cache-Control", "Expires", "Retry-After"}
 )
+
+// contentTypes sind neben Video, Audio und Schriften die Typen, unter denen Inhalte des anderen Servers hier erscheinen dürfen.
+var contentTypes = map[string]bool{
+	"image/jpeg": true, "image/jpg": true, "image/png": true, "image/webp": true, "image/gif": true, "image/avif": true, "image/bmp": true, "image/heic": true, "image/heif": true, "image/tiff": true,
+	"text/vtt": true, "text/plain": true, "text/x-ssa": true, "text/x-ass": true, "text/srt": true, "application/x-subrip": true, "application/ttml+xml": true,
+	"application/json": true, "text/json": true, "application/vnd.apple.mpegurl": true, "application/x-mpegurl": true,
+	"application/mp4": true, "application/ogg": true, "application/vnd.ms-opentype": true, "application/x-truetype-font": true, "application/x-font-ttf": true,
+}
+
+// contentType liefert den Typ einer Antwort des anderen Servers. Unbekanntes wird zu Binärdaten, denn es erschiene unter der Adresse dieses Servers.
+func contentType(v string) string {
+	t, p, err := mime.ParseMediaType(v)
+	if err != nil || !contentTypes[t] && !strings.HasPrefix(t, "video/") && !strings.HasPrefix(t, "audio/") && !strings.HasPrefix(t, "font/") {
+		return "application/octet-stream"
+	}
+	if c := p["charset"]; c != "" {
+		if v := mime.FormatMediaType(t, map[string]string{"charset": c}); v != "" {
+			return v
+		}
+	}
+	return t
+}
 
 const maxText = 16 << 20 // Listen und JSON, die umgeschrieben werden
 
@@ -539,13 +568,21 @@ func (s *Service) proxy(w http.ResponseWriter, r *http.Request, x *store.RemoteS
 	case http.StatusNotFound:
 		return ErrGone
 	}
+	if n := res.StatusCode / 100; n != 2 && n != 4 && n != 5 && res.StatusCode != http.StatusNotModified {
+		return &StatusError{Status: res.StatusCode, Path: path}
+	}
 	h := w.Header()
 	for _, k := range backward {
-		if v := res.Header.Values(k); len(v) > 0 {
-			h[k] = slices.Clone(v)
+		if v := res.Header.Get(k); v != "" {
+			h.Set(k, v)
 		}
 	}
-	typ := strings.ToLower(res.Header.Get("Content-Type"))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	typ := contentType(res.Header.Get("Content-Type"))
+	if res.StatusCode != http.StatusNotModified {
+		h.Set("Content-Type", typ)
+	}
 	list := strings.Contains(typ, "mpegurl")
 	if res.StatusCode/100 == 2 && r.Method != http.MethodHead && (list || strings.Contains(typ, "json")) {
 		b, err := io.ReadAll(io.LimitReader(res.Body, maxText+1))
@@ -614,9 +651,18 @@ func pump(w http.ResponseWriter, r io.Reader, flush bool) error {
 	}
 }
 
-var uriAttribute = regexp.MustCompile(`URI="([^"]*)"`)
+var (
+	uriAttribute = regexp.MustCompile(`URI="([^"]*)"`)
+	uriName      = regexp.MustCompile(`(?i)uri\s*=`)
+	// listTags sind die Zeilen einer Liste ohne Adressen und die, deren Adressen playlist kennt. Andere, etwa Variablen und Verweise auf
+	// weitere Rechner, fallen weg.
+	listTags = regexp.MustCompile(`^#(?:EXTM3U|EXTINF|EXT-X-(?:VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY|DISCONTINUITY-SEQUENCE|ENDLIST|PLAYLIST-TYPE|` +
+		`ALLOW-CACHE|INDEPENDENT-SEGMENTS|START|BYTERANGE|PROGRAM-DATE-TIME|GAP|BITRATE|MAP|KEY|SESSION-KEY|STREAM-INF|MEDIA|I-FRAME-STREAM-INF|` +
+		`I-FRAMES-ONLY|IMAGE-STREAM-INF|IMAGES-ONLY|TILES))(?::|\s*$)`)
+)
 
-// playlist stellt die Adressen in einer m3u8-Liste um. Sie sind relativ und führen dadurch wieder hierher; ihnen fehlt nur der Zugang.
+// playlist stellt die Adressen in einer m3u8-Liste um. Sie sind relativ und führen dadurch wieder hierher; ihnen fehlt nur der Zugang. Was
+// woandershin führt, fällt weg.
 func (s *Service) playlist(ctx context.Context, x *store.RemoteServer, b []byte, token string) []byte {
 	fix := func(t string) string {
 		t = s.inbound(ctx, x, t, "")
@@ -635,9 +681,22 @@ func (s *Service) playlist(ctx context.Context, x *store.RemoteServer, b []byte,
 		switch {
 		case t == "":
 		case t[0] == '#':
-			t = uriAttribute.ReplaceAllStringFunc(t, func(m string) string { return `URI="` + fix(m[5:len(m)-1]) + `"` })
+			if !listTags.MatchString(t) || uriName.MatchString(uriAttribute.ReplaceAllString(t, "")) {
+				continue
+			}
+			foreign := false
+			t = uriAttribute.ReplaceAllStringFunc(t, func(m string) string {
+				a := fix(m[5 : len(m)-1])
+				foreign = foreign || a == ""
+				return `URI="` + a + `"`
+			})
+			if foreign {
+				continue
+			}
 		default:
-			t = fix(t)
+			if t = fix(strings.TrimSpace(t)); t == "" {
+				continue
+			}
 		}
 		out.WriteString(t)
 		out.WriteByte('\n')

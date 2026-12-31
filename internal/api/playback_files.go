@@ -40,11 +40,12 @@ func (s *Server) download(c *Ctx) error {
 	if u != nil {
 		s.logDownload(c, i, u)
 	}
-	if r != nil {
-		return r.Stream(c, i)
-	}
 	c.W.Header().Set("Content-Disposition", attachmentName(filepath.Base(i.Path)))
-	if err := c.itemFile(i); err != nil {
+	serve := c.itemFile
+	if r != nil {
+		serve = func(i *store.Item) error { return r.Stream(c, i) }
+	}
+	if err := serve(i); err != nil {
 		c.W.Header().Del("Content-Disposition")
 		return err
 	}

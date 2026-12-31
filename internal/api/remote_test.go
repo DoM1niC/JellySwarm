@@ -498,6 +498,66 @@ func TestFederation(t *testing.T) {
 	}
 }
 
+// Was der andere Server schickt, erscheint unter der Adresse dieses Servers: Typen, Kopfzeilen und Adressen sind deshalb beschränkt.
+func TestFederationAnswers(t *testing.T) {
+	t.Parallel()
+	b, a := fedStart(t, false), fedStart(t, true)
+	const admin = "x9"
+	const list = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-DEFINE:NAME=\"x\",VALUE=\"https://fremd\"\n#EXT-X-MAP:URI=\"init.mp4?a=1\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://fremd/k\"\n" +
+		"#EXT-X-MEDIA:TYPE=AUDIO, uri =\"//fremd/a\"\n#EXTINF:3,\nhls1/0.ts\n#EXTINF:3,\nhttps://fremd/1.ts\n//fremd/2.ts\n////fremd/3.ts\ndata:video/mp2t,x\n#EXTINF:3,\nHIER/hls1/4.ts?b=2\n#EXT-X-ENDLIST\n"
+	var gate *httptest.Server
+	gate = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Set-Cookie", "a=b")
+		h.Set("Content-Disposition", `inline; filename="x.html"`)
+		switch p := strings.ToLower(r.URL.Path); {
+		case strings.HasSuffix(p, "/main.m3u8"):
+			h.Set("Content-Type", "application/vnd.apple.mpegurl")
+			_, _ = io.WriteString(w, strings.ReplaceAll(list, "HIER", gate.URL))
+		case strings.HasSuffix(p, "/stream"), strings.HasSuffix(p, "/download"):
+			h.Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "<p>")
+		case strings.HasSuffix(p, "/stream.mp4"):
+			h.Set("Content-Type", "video/mp4")
+			_, _ = io.WriteString(w, "film")
+		default:
+			h.Del("Content-Disposition")
+			b.ServeHTTP(w, r)
+		}
+	}))
+	defer gate.Close()
+	b.ask("POST", "/Users/New", admin, map[string]string{"Name": "verbund", "Password": "geheim-1"}, &struct{}{})
+	var x remoteServerDto
+	a.ask("POST", "/Instant/Servers", admin, map[string]string{"Name": "Bei B", "Url": gate.URL, "Username": "verbund", "Password": "geheim-1"}, &x)
+	a.sync(x.Id)
+	if st := a.ask("POST", "/Instant/Servers/"+x.Id.String(), admin, map[string]string{"Mode": remote.ModeProxy}, nil); st != 204 {
+		t.Fatal(st)
+	}
+	l := a.items(admin, "includeItemTypes=Movie&parentId="+a.library(admin, "Filme (Bei B)"))
+	if len(l) == 0 {
+		t.Fatal("keine Filme")
+	}
+	id := l[0].Id
+	for path, want := range map[string]string{
+		"/Videos/" + id + "/stream?static=true":     "application/octet-stream",
+		"/Videos/" + id + "/stream.mp4?static=true": "video/mp4",
+		"/Items/" + id + "/Download":                "application/octet-stream",
+	} {
+		st, h, _ := call(t, a.h, "GET", path, admin, "")
+		if st != 200 || h.Get("Content-Type") != want || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Content-Security-Policy") != "default-src 'none'; sandbox" || h.Get("Set-Cookie") != "" {
+			t.Errorf("%s: %d %v", path, st, h)
+		}
+		if d := h.Get("Content-Disposition"); strings.HasPrefix(d, "attachment; filename=") != strings.HasSuffix(path, "/Download") || strings.Contains(d, "x.html") {
+			t.Errorf("%s: %q", path, d)
+		}
+	}
+	st, _, got := call(t, a.h, "GET", "/Videos/"+id+"/main.m3u8?ApiKey="+admin, "", "")
+	const want = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"init.mp4?a=1&ApiKey=x9\"\n#EXTINF:3,\nhls1/0.ts?ApiKey=x9\n#EXTINF:3,\n#EXTINF:3,\n/hls1/4.ts?b=2&ApiKey=x9\n#EXT-X-ENDLIST\n"
+	if st != 200 || string(got) != want {
+		t.Errorf("Liste: %d\n%s", st, got)
+	}
+}
+
 func countRemote(t *testing.T, s *store.Store) (n int) {
 	t.Helper()
 	if err := s.DB.QueryRow(t.Context(), `SELECT COUNT(*) FROM "BaseItems" WHERE "ExternalServiceId" LIKE 'instant:%'`).Scan(&n); err != nil {
