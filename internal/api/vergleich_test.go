@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"git.3dns.eu/3DNS/instant-server/internal/config"
+	"git.3dns.eu/3DNS/instant-server/internal/dto"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 )
 
@@ -198,6 +199,10 @@ func vergleichsServer(t testing.TB) (*httptest.Server, aufnahme, string) {
 	}
 	t.Cleanup(s.Close)
 	s.Store.Paths = store.Paths{Data: "/config/data", Metadata: "/config/metadata"} // Pfade gehen in die Kennzeichen der Bilder ein
+	// Ansichten, die älter als einen Tag sind, zeichnet der Server neu; hier fehlen die Bilddateien dafür, und die Kachel fiele weg.
+	if _, err := s.Store.DB.Exec(t.Context(), `UPDATE "BaseItems" SET "DateLastRefreshed" = ? WHERE "Type" = ?`, dto.Now(), store.TypeName(dto.BaseItemKindUserView)); err != nil {
+		t.Fatal(err)
+	}
 	h := httptest.NewServer(s)
 	t.Cleanup(h.Close)
 	return h, a, d
