@@ -196,6 +196,25 @@ func TestConfigurations(t *testing.T) {
 	if n := e.Config.Server(); n.ServerName != "Referenz" || e.Name() != "Referenz" {
 		t.Error(n.ServerName)
 	}
+	n := config.Clone(e.Config.Network())
+	n.CertificatePassword = "streng-geheim"
+	if err := e.Config.Save("network", n); err != nil {
+		t.Fatal(err)
+	}
+	<-e.changed
+	u := store.NewUser("gast")
+	if err := e.Store.AddUser(t.Context(), u); err != nil {
+		t.Fatal(err)
+	}
+	d := &store.Device{UserID: u.ID, AccessToken: dto.NewID().String(), AppName: "Test", AppVersion: "1", DeviceName: "Test", DeviceID: "gast", DateCreated: dto.Now(), DateModified: dto.Now(), LastActivity: dto.Now()}
+	if err := e.Store.SaveDevice(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+	for tok, want := range map[string]bool{d.AccessToken: false, e.tok: true} { // in dieser Reihenfolge oder umgekehrt: Das Original bleibt unberührt
+		if b := e.do(200, "GET", "/System/Configuration/network", tok, ""); strings.Contains(b, "streng-geheim") != want {
+			t.Errorf("Kennwort des Zertifikats: %v erwartet", want)
+		}
+	}
 	e.do(404, "GET", "/System/Configuration/gibtesnicht", e.tok, "")
 	e.do(404, "POST", "/System/Configuration/gibtesnicht", e.tok, "{}")
 	e.do(400, "POST", "/System/Configuration", e.tok, "null")

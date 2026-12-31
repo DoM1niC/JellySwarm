@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/config"
 	"git.3dns.eu/3DNS/instant-server/internal/db"
@@ -218,6 +219,32 @@ func TestZugriff(t *testing.T) {
 	_ = s.Config.Save("system", k)
 	if st, _, _ := call(t, h, "GET", "/x?api_key="+schluessel, "", ""); st != 401 {
 		t.Errorf("alter Name trotz Abschaltung: %d", st)
+	}
+}
+
+// Demnächst laufende Folgen nennt der Server nur aus freigegebenen Bibliotheken, auch über den Ordner der Serie.
+func TestUpcomingNeedsAccess(t *testing.T) {
+	t.Parallel()
+	e := sitzungen(t)
+	if _, err := e.Store.DB.Exec(t.Context(), `UPDATE "BaseItems" SET "PremiereDate" = ? WHERE "Type" LIKE '%Episode'`, dto.At(time.Now().AddDate(0, 0, 5))); err != nil {
+		t.Fatal(err)
+	}
+	l, _, err := e.Store.Find(t.Context(), &store.Query{IncludeTypes: []store.Kind{dto.BaseItemKindSeries}}, store.Load{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := func(tok string) (n int) {
+		for _, x := range l {
+			var r dto.BaseItemDtoQueryResult
+			e.soll(200, "GET", "/Shows/Upcoming?parentId="+x.ID.String(), tok, "", &r)
+			n += len(r.Items)
+		}
+		return n
+	}
+	all, _ := e.als("alles", nil)
+	none, _ := e.als("nichts", func(u *store.User) { u.Policy.EnableAllFolders = false })
+	if a, b := found(all), found(none); a == 0 || b != 0 {
+		t.Errorf("%d Folgen mit, %d ohne Freigabe", a, b)
 	}
 }
 

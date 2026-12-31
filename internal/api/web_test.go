@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.3dns.eu/3DNS/instant-server/internal/config"
+	"git.3dns.eu/3DNS/instant-server/internal/dto"
 )
 
 func webServer(t testing.TB, aendern ...func(*Deps)) (string, *systemEnv) {
@@ -115,6 +116,9 @@ func TestWebFiles(t *testing.T) {
 	if st, _, _ := hole(t, e, "POST", "/web/index.html"); st != 404 {
 		t.Error("POST", st)
 	}
+	if _, h, _ := hole(t, e, "GET", "/web/"); h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Content-Security-Policy") != "frame-ancestors 'self'" {
+		t.Error(h)
+	}
 
 	// Gepackt und ungepackt
 	gz := []string{"Accept-Encoding", "gzip, br"}
@@ -190,6 +194,23 @@ func TestOpenApi(t *testing.T) {
 		if st, _, _ := hole(t, e, "GET", "/api-docs/openapi.json", append(k, "If-None-Match", h.Get("ETag"))...); st != 304 {
 			t.Error(st)
 		}
+	}
+}
+
+// Die eigenen Oberflächen gibt es nur für erlaubte Adressen; die des Originals liefert auch dieses jedem.
+func TestPagesNeedAccess(t *testing.T) {
+	t.Parallel()
+	_, e := webServer(t)
+	n := config.Clone(e.Config.Network())
+	n.EnableRemoteAccess, n.KnownProxies = false, dto.List[string]{"127.0.0.1"}
+	e.Net.Update(n)
+	for p, want := range map[string]int{"/app": 503, "/app/": 503, "/admin": 503, "/admin/": 503, "/Admin/index.html": 503, "/web/": 200} {
+		if st, _, _ := hole(t, e, "GET", p, "X-Forwarded-For", "203.0.113.5"); st != want {
+			t.Errorf("%s: %d statt %d", p, st, want)
+		}
+	}
+	if st, _, _ := hole(t, e, "GET", "/admin/", "X-Forwarded-For", "192.168.1.5"); st != 200 {
+		t.Error("Heimnetz abgewiesen", st)
 	}
 }
 

@@ -69,6 +69,10 @@ func (s *Server) web() http.Handler {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		// Dateien unter /web liefert schon das Original vor dieser Prüfung aus.
+		if (p == "/app" || strings.HasPrefix(p, "/app/") || p == "/admin" || strings.HasPrefix(p, "/admin/")) && !s.admit(w, s.Net.ClientOf(r).IP) {
+			return
+		}
 		// Ziele sind wie im Original relativ, so stimmen sie auch hinter einem Proxy, der einen Vorsatz entfernt.
 		switch {
 		case p == "/":
@@ -137,6 +141,9 @@ func (s *Server) web() http.Handler {
 		case strings.HasPrefix(p, "/admin/"):
 			s.admin(w, r, r.URL.Path[len("/admin/"):])
 		case strings.HasPrefix(p, "/web/"):
+			h := w.Header()
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("Content-Security-Policy", "frame-ancestors 'self'")
 			client.serve(w, r, r.URL.Path[len("/web/"):])
 		default:
 			w.WriteHeader(http.StatusNotFound)

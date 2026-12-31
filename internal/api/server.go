@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -135,7 +136,7 @@ func serverID(datei string) (string, error) {
 		return "", err
 	}
 	id := dto.NewID().String()
-	return id, config.WriteFile(datei, []byte(id))
+	return id, config.WriteSecret(datei, []byte(id))
 }
 
 // on verknüpft den Namen einer Operation mit ihrem Handler.
@@ -287,9 +288,7 @@ func (s *Server) dispatch(c *Ctx, pfad string) {
 		s.fail(c, err)
 		return
 	}
-	if ok, grund := s.Net.Allowed(c.Client.IP); !ok {
-		s.Log.Warn("Anfrage abgewiesen", "von", c.Client.IP, "grund", grund)
-		c.W.WriteHeader(http.StatusServiceUnavailable)
+	if !s.admit(c.W, c.Client.IP) {
 		return
 	}
 	if !c.Auth.Valid { // ungültige Angaben zählen wie keine
@@ -306,6 +305,16 @@ func (s *Server) dispatch(c *Ctx, pfad string) {
 	if k := s.Config.Server(); k.EnableSlowResponseWarning && time.Since(c.start) > time.Duration(k.SlowResponseThresholdMs)*time.Millisecond && c.W.Header().Get("X-Response-Time-ms") != "" {
 		s.Log.Warn("Langsame Antwort", "weg", c.Op, "dauer", time.Since(c.start).Round(time.Millisecond), "von", c.Client.IP)
 	}
+}
+
+// admit wendet die Freigaben für Zugriffe von außen an.
+func (s *Server) admit(w http.ResponseWriter, ip netip.Addr) bool {
+	ok, grund := s.Net.Allowed(ip)
+	if !ok {
+		s.Log.Warn("Anfrage abgewiesen", "von", ip, "grund", grund)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+	return ok
 }
 
 func (s *Server) health(c *Ctx) {

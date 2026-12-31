@@ -94,9 +94,7 @@ func (s *Server) authHandler() http.Handler {
 	sso, ldap := s.SSO.Handler(), s.LDAP.Handler(s.caller)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := s.Net.ClientOf(r).IP
-		if ok, grund := s.Net.Allowed(ip); !ok {
-			s.Log.Warn("Anfrage abgewiesen", "von", ip, "grund", grund)
-			w.WriteHeader(http.StatusServiceUnavailable)
+		if !s.admit(w, ip) {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), remoteKey{}, ip.String()))

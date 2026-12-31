@@ -354,17 +354,16 @@ func (s *Server) scopeID(ctx context.Context, f *store.Query, id dto.ID) error {
 			return err
 		}
 		if i != nil {
+			if f.User != nil { // was gesperrt ist, bleibt es auch über parentId
+				if ok, err := s.Store.Visible(ctx, f.User, i); err != nil {
+					return err
+				} else if !ok {
+					f.TopParentIDs = []dto.ID{dto.NewID()}
+					return nil
+				}
+			}
 			if err := s.scope(ctx, f, i); err != nil {
 				return err
-			}
-			if len(f.TopParentIDs) > 0 && f.User != nil && f.User.Restricted() { // eine gesperrte Bibliothek bleibt auch über parentId gesperrt
-				ok, err := s.Store.Visible(ctx, f.User, i)
-				if err != nil {
-					return err
-				}
-				if !ok {
-					f.TopParentIDs = []dto.ID{dto.NewID()}
-				}
 			}
 		} else {
 			f.ParentID = id

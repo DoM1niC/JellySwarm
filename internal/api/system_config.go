@@ -16,8 +16,19 @@ func (y *system) setConfiguration(c *Ctx) error { return y.saveBody(c, "system")
 
 func (y *system) namedConfiguration(c *Ctx) error {
 	v, err := y.Config.Get(c.Str("key"))
-	if t, ok := v.(*dto.LiveTvOptions); ok && !c.IsAdmin() {
-		v = withoutSecrets(t)
+	if err == nil && !c.IsAdmin() {
+		switch t := v.(type) {
+		case *dto.LiveTvOptions:
+			v = withoutSecrets(t)
+		case *dto.NetworkConfiguration:
+			n := config.Clone(t)
+			n.CertificatePassword = ""
+			v = n
+		case *dto.DatabaseConfigurationOptions:
+			n := *t
+			n.CustomProviderOptions = nil // mit den Zugangsdaten
+			v = &n
+		}
 	}
 	if errors.Is(err, config.ErrUnknown) {
 		return ErrNotFound

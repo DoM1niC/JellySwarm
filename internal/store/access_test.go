@@ -42,6 +42,10 @@ func TestSichtbar(t *testing.T) {
 	prüf("Serien gesperrt", func(p *dto.UserPolicy) { p.BlockedMediaFolders = []dto.ID{serien.ID} }, film, true)
 	prüf("ohne Einstufung gesperrt", func(p *dto.UserPolicy) { p.BlockUnratedItems = []dto.UnratedItem{dto.UnratedItemMovie} }, film, film.InheritedParentalRating != nil)
 
+	for want, bib := range map[bool]*Item{true: filme, false: serien} { // Ansichten gelten so viel wie ihre Bibliothek
+		prüf("Ansicht", nurFilme, &Item{ID: dto.NewID(), Kind: dto.BaseItemKindUserView, Name: bib.Name, Data: ItemData{DisplayParentId: bib.ID}}, want)
+	}
+
 	liste := &Item{ID: dto.NewID(), Kind: dto.BaseItemKindPlaylist, Name: "Liste", Data: ItemData{OwnerUserId: dto.NewID()}}
 	prüf("fremde Liste", func(*dto.UserPolicy) {}, liste, false)
 	liste.Data.Shares = []PlaylistShare{{UserId: basis.ID}}

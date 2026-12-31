@@ -42,8 +42,12 @@ func (s *Store) Visible(ctx context.Context, u *User, i *Item) (bool, error) {
 	if !u.Policy.EnableLiveTvAccess && (i.Is(dto.BaseItemKindLiveTvChannel, dto.BaseItemKindLiveTvProgram) || i.Kind == dto.BaseItemKindUserView && i.Data.ViewType == "livetv") {
 		return false, nil
 	}
-	if !u.Restricted() || i.Is(dto.BaseItemKindUserRootFolder, dto.BaseItemKindUserView) {
+	if !u.Restricted() || i.Kind == dto.BaseItemKindUserRootFolder {
 		return true, nil
+	}
+	if i.Kind == dto.BaseItemKindUserView { // zeigt den Inhalt ihrer Bibliothek
+		l, err := s.Items(ctx, []dto.ID{i.Data.DisplayParentId, i.ParentID}, Load{})
+		return !slices.ContainsFunc(l, func(p *Item) bool { return p.Kind == dto.BaseItemKindCollectionFolder && !u.LibraryAllowed(p.ID) }), err
 	}
 	if i.Kind == dto.BaseItemKindCollectionFolder && !u.LibraryAllowed(i.ID) {
 		return false, nil
