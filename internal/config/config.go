@@ -299,7 +299,11 @@ func (m *Manager) Save(key string, v any) error {
 	m.mu.Lock()
 	b, err := os.ReadFile(m.file(key))
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
-		err = WriteFile(m.file(key), Marshal(v, stores[key](), b))
+		write := WriteFile
+		if key == "network" || key == "livetv" || key == "database" { // Kennwörter von Zertifikat, Tunern und Datenbank
+			write = WriteSecret
+		}
+		err = write(m.file(key), Marshal(v, stores[key](), b))
 	}
 	if err == nil {
 		m.werte.Store(key, v)
@@ -370,9 +374,19 @@ func WriteFile(name string, b []byte) error {
 	mode := fs.FileMode(0o644)
 	if st, err := os.Stat(name); err == nil {
 		mode = st.Mode().Perm()
-		if alt, err := os.ReadFile(name); err == nil && bytes.Equal(alt, b) {
-			return nil
-		}
+	}
+	return writeFile(name, b, mode)
+}
+
+// WriteSecret ist WriteFile für Dateien mit Zugangsdaten: Nur der Dienst darf sie lesen, auch wenn es sie schon mit weiteren Rechten gibt.
+func WriteSecret(name string, b []byte) error {
+	_ = os.Chmod(name, 0o600) // für den Fall, dass der Inhalt gleich bleibt
+	return writeFile(name, b, 0o600)
+}
+
+func writeFile(name string, b []byte, mode fs.FileMode) error {
+	if alt, err := os.ReadFile(name); err == nil && bytes.Equal(alt, b) {
+		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err

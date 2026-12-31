@@ -444,12 +444,8 @@ func keepUnknown(from, to reflect.Value) {
 	}
 }
 
-// writeFile ersetzt die Datei in einem Schritt. Neue Dateien sind nur für den Dienst lesbar: Darin stehen Passwörter.
+// writeFile ersetzt die Datei in einem Schritt. Nur der Dienst darf sie lesen, denn darin stehen Passwörter.
 func writeFile(path string, data []byte) error {
-	mode := fs.FileMode(0o600)
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode().Perm()
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -459,7 +455,7 @@ func writeFile(path string, data []byte) error {
 	}
 	defer os.Remove(t.Name())
 	_, err = t.Write(data)
-	err = errors.Join(err, t.Chmod(mode), t.Sync(), t.Close())
+	err = errors.Join(err, t.Chmod(0o600), t.Sync(), t.Close())
 	if err != nil {
 		return err
 	}

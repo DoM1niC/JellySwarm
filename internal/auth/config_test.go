@@ -194,8 +194,8 @@ func TestConfigFile(t *testing.T) {
 	if got := string(must(os.ReadFile(path))); got != ldapXML {
 		t.Errorf("%s", got)
 	}
-	if st := must(os.Stat(path)); st.Mode().Perm() != 0o640 {
-		t.Error("Rechte geändert")
+	if st := must(os.Stat(path)); st.Mode().Perm() != 0o600 {
+		t.Error("Datei bleibt für andere lesbar")
 	}
 	old := l.Config()
 	wantErr(t, l.SetConfigJSON([]byte(`{"LdapPort":"x"}`)), ErrBadRequest)

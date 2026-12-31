@@ -129,6 +129,19 @@ func TestManager(t *testing.T) {
 	if err != nil || m2.Server().ServerName != "Test" || len(m2.Server().CastReceiverApplications) != 2 {
 		t.Error(err, m2.Server())
 	}
+	// Dateien mit Zugangsdaten liest nur der Dienst, auch wenn sich ihr Inhalt nicht ändert.
+	secret := filepath.Join(m.Config, "network.xml")
+	for range 2 {
+		if err := m.Save("network", Clone(m.Network())); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := os.Stat(secret); err != nil || st.Mode().Perm() != 0o600 {
+			t.Error(err, st.Mode())
+		}
+		if err := os.Chmod(secret, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Wer Cache oder Umwandlungen auf die Daten des Servers zeigen lässt, verlöre sie beim Aufräumen.
 	wrong, before := Clone(m.Server()), m.Cache()
 	wrong.CachePath = m.Config

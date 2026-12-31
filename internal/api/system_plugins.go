@@ -181,7 +181,7 @@ func (p *plugin) write(paths *config.Paths, v any) error {
 	i := bytes.Index(b, []byte("\n<"))
 	j := i + bytes.IndexByte(b[i:], ' ')
 	k := bytes.LastIndex(b, []byte("</"))
-	return config.WriteFile(datei, slices.Concat(b[:i], []byte("\n<PluginConfiguration"), b[j:k], []byte("</PluginConfiguration>")))
+	return config.WriteSecret(datei, slices.Concat(b[:i], []byte("\n<PluginConfiguration"), b[j:k], []byte("</PluginConfiguration>")))
 }
 
 // normalize wendet die Regeln an, die im Original in den Settern stehen.
