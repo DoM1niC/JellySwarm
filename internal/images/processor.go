@@ -60,9 +60,10 @@ type Request struct {
 	Tag      string // aus der Adresse: ändert sich mit dem Bild, also darf der Client es ein Jahr behalten
 }
 
-// Result ist ein fertiges Bild auf der Platte.
+// Result ist ein fertiges Bild.
 type Result struct {
-	Path        string
+	Path        string // leer, wenn es nur im Speicher liegt
+	Data        []byte // nur ohne Path
 	ContentType string
 	Modified    time.Time
 }
@@ -75,6 +76,7 @@ type Processor struct {
 	mem   *semaphore.Weighted
 	webp  webPSupport
 	fonts fonts
+	cache *cache
 
 	mu      sync.Mutex
 	flights map[string]*flight
@@ -93,6 +95,7 @@ func New(c Config) *Processor {
 		flights: map[string]*flight{}, failed: map[string]time.Time{},
 	}
 	p.fonts.extra = c.Fonts
+	p.cache = newCache(filepath.Join(c.CacheDir, "resized-images"), p.log)
 	return p
 }
 
@@ -115,17 +118,18 @@ type memoryFile struct{ *bytes.Reader }
 
 func (memoryFile) Close() error { return nil }
 
-// Process liefert den Pfad des fertigen Bildes: im Zwischenspeicher oder die Vorlage selbst, wenn sie schon passt oder sich nicht umrechnen lässt.
+// Process liefert das fertige Bild: aus dem Zwischenspeicher oder die Vorlage selbst, wenn sie schon passt oder sich nicht umrechnen lässt.
 func (p *Processor) Process(ctx context.Context, q Request) (*Result, error) {
 	c, err := p.open(ctx, &q)
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
+	r := &Result{Path: c.path, ContentType: c.mime, Modified: c.modified}
 	if c.path == "" {
-		return nil, errors.New("Bild lässt sich nicht im Zwischenspeicher ablegen")
+		r.Data, err = io.ReadAll(c)
 	}
-	return &Result{Path: c.path, ContentType: c.mime, Modified: c.modified}, nil
+	return r, err
 }
 
 func (p *Processor) open(ctx context.Context, q *Request) (*content, error) {
@@ -182,9 +186,13 @@ func (p *Processor) open(ctx context.Context, q *Request) (*content, error) {
 	out := q.newSize(src)
 	id := fmt.Sprintf("%s|%d", q.Path, modified.UnixNano())
 	key := dto.MD5ID(fmt.Sprintf("%s|%d×%d|q%d|%v|%+v|%v|1", id, out.Width, out.Height, quality, formats, e, p.cfg.PreferJPEG)).String()
-	path := filepath.Join(p.cfg.CacheDir, "resized-images", key[:1], key)
-	if c, err := openOriginal(path); err == nil {
-		return c, nil
+	path := "" // Bilder mit Balken, Zahl oder Unschärfe ruft kaum ein Client ab, es gibt sie aber in beliebig vielen Spielarten: Sie bleiben im Speicher
+	if e.none() {
+		path = filepath.Join(p.cache.dir, key[:1], key)
+		if c, err := openOriginal(path); err == nil {
+			p.cache.touch(path)
+			return c, nil
+		}
 	}
 	if p.hasFailed(id) {
 		return openOriginal(q.Path)
@@ -201,8 +209,10 @@ func (p *Processor) open(ctx context.Context, q *Request) (*content, error) {
 		p.setFailed(id)
 		return openOriginal(q.Path)
 	}
-	if c, err := openOriginal(path); err == nil {
-		return c, nil
+	if path != "" {
+		if c, err := openOriginal(path); err == nil {
+			return c, nil
+		}
 	}
 	return &content{memoryFile{bytes.NewReader(data)}, "", sniff(data), time.Now()}, nil
 }
@@ -277,7 +287,10 @@ func (p *Processor) render(ctx context.Context, q *Request, e *effects, quality 
 	if err != nil {
 		return nil, err
 	}
-	if err := writeFile(path, data); err != nil {
+	if path == "" {
+		return data, nil
+	}
+	if err := p.cache.store(path, data); err != nil {
 		p.log.Warn("Zwischenspeicher für Bilder ist nicht beschreibbar", "fehler", err)
 	}
 	return data, nil

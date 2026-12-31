@@ -12,6 +12,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"io/fs"
 	"math"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -131,11 +133,15 @@ func process(t testing.TB, p *Processor, q Request) (*Result, image.Image) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(r.Path)
-	if err != nil {
-		t.Fatal(err)
+	var f io.ReadSeeker = bytes.NewReader(r.Data)
+	if r.Path != "" {
+		o, err := os.Open(r.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer o.Close()
+		f = o
 	}
-	defer f.Close()
 	if r.ContentType == mimeSVG {
 		return r, nil
 	}
@@ -428,8 +434,11 @@ func TestCacheKeys(t *testing.T) {
 	} {
 		o.Formats = plain()
 		r, _ := process(t, p, Request{Path: path, Options: o})
+		if r.Path == "" {
+			r.Path = string(r.Data)
+		}
 		if j, ok := seen[r.Path]; ok {
-			t.Errorf("Anfragen %d und %d teilen sich eine Datei", i, j)
+			t.Errorf("Anfragen %d und %d teilen sich ein Bild", i, j)
 		}
 		seen[r.Path] = i
 	}
@@ -632,6 +641,60 @@ func TestSharing(t *testing.T) {
 	waiting(0)
 	if _, err := p.share(context.Background(), "b", func(context.Context) ([]byte, error) { panic("kaputt") }); err == nil {
 		t.Error("Absturz ohne Fehler")
+	}
+}
+
+func TestCacheLimit(t *testing.T) {
+	t.Parallel()
+	p := processor(t, false)
+	path := write(t, "a.jpg", photo(300, 450))
+	get := func(o Options) *Result {
+		o.Formats = plain()
+		r, _ := process(t, p, Request{Path: path, Options: o})
+		return r
+	}
+	if r := get(Options{Width: dto.P(100), PercentPlayed: dto.P(5.)}); r.Path != "" || len(r.Data) == 0 {
+		t.Errorf("Bild mit Balken liegt auf der Platte: %q", r.Path)
+	}
+	var l []*Result
+	total := int64(0)
+	for n := range 10 {
+		r := get(Options{Width: dto.P(100 + n)})
+		st, err := os.Stat(r.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += st.Size()
+		old := time.Now().Add(-time.Duration(100-n) * 24 * time.Hour)
+		_ = os.Chtimes(r.Path, old, old)
+		l = append(l, r)
+	}
+	get(Options{Width: dto.P(100)})                        // gerade abgerufen, also bleibt es
+	for busy := true; busy; time.Sleep(time.Millisecond) { // der erste Durchlauf beginnt von selbst
+		p.cache.mu.Lock()
+		busy = p.cache.busy
+		p.cache.mu.Unlock()
+	}
+	p.cache.max = total / 2
+	p.cache.sweep()
+	left := ""
+	for n, r := range l {
+		if _, err := os.Stat(r.Path); err == nil {
+			left += strconv.Itoa(n)
+		}
+	}
+	if !strings.HasPrefix(left, "0") || !strings.HasSuffix(left, "789") || strings.Contains(left, "1") || p.cache.size > p.cache.max || p.cache.size <= 0 {
+		t.Errorf("übrig: %s, %d Bytes", left, p.cache.size)
+	}
+	p.cache.max = p.cache.size
+	if r := get(Options{Width: dto.P(200)}); r.Path != "" || len(r.Data) == 0 {
+		t.Error("über der Grenze abgelegt")
+	}
+	q := processor(t, false)
+	q.cache.free = 1 << 60
+	_ = os.MkdirAll(q.cache.dir, 0o755)
+	if r, _ := process(t, q, Request{Path: path, Options: Options{Width: dto.P(100), Formats: plain()}}); r.Path != "" || len(r.Data) == 0 {
+		t.Error("bei voller Platte abgelegt")
 	}
 }
 
