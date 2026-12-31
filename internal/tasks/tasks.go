@@ -53,12 +53,18 @@ var (
 	ErrTrigger = errors.New("ungültiger Auslöser")
 )
 
+// alarm ist ein scharf geschalteter Auslöser mit seinem einen Timer.
+type alarm struct {
+	trigger dto.TaskTriggerInfo
+	timer   *time.Timer
+}
+
 type worker struct {
 	Task
 	id       string
 	triggers []dto.TaskTriggerInfo
 	last     *dto.TaskResult
-	timers   []*time.Timer
+	alarms   []*alarm
 	cancel   context.CancelFunc
 	stopping bool
 	queued   *dto.TaskTriggerInfo // wartet auf das Ende des laufenden Durchgangs
@@ -193,10 +199,10 @@ func due(t dto.TaskTriggerInfo, last *dto.TaskResult, begin, now time.Time, star
 }
 
 func (m *Manager) arm(w *worker, startup bool) {
-	for _, t := range w.timers {
-		t.Stop()
+	for _, a := range w.alarms {
+		a.timer.Stop()
 	}
-	w.timers = nil
+	w.alarms = nil
 	if !m.active {
 		return
 	}
@@ -205,37 +211,33 @@ func (m *Manager) arm(w *worker, startup bool) {
 		if !ok {
 			continue
 		}
-		w.timers = append(w.timers, time.AfterFunc(max(d, 0), func() { m.fire(w, t) }))
+		a := &alarm{trigger: t}
+		a.timer = time.AfterFunc(max(d, 0), func() { m.fire(w, a) })
+		w.alarms = append(w.alarms, a)
 	}
 }
 
-func (m *Manager) fire(w *worker, t dto.TaskTriggerInfo) {
+func (m *Manager) fire(w *worker, a *alarm) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.active {
+	if !m.active || !slices.Contains(w.alarms, a) { // inzwischen gelten andere Auslöser
 		return
 	}
-	m.launch(w, t)
-	if t.Type == dto.TaskTriggerInfoTypeStartupTrigger {
+	m.launch(w, a.trigger)
+	if a.trigger.Type == dto.TaskTriggerInfoTypeStartupTrigger {
 		return
 	}
 	// Erneut stellen, aber nicht im selben Augenblick wieder auslösen.
-	w.timers = append(w.timers, time.AfterFunc(time.Second, func() {
+	a.timer = time.AfterFunc(time.Second, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if d, ok := due(t, w.last, w.begin, time.Now(), false); ok && m.active && slices.ContainsFunc(w.triggers, func(x dto.TaskTriggerInfo) bool { return same(x, t) }) {
-			w.timers = append(w.timers, time.AfterFunc(max(d, time.Second), func() { m.fire(w, t) }))
+		if !m.active || !slices.Contains(w.alarms, a) {
+			return
 		}
-	}))
-	if len(w.timers) > 16 {
-		w.timers = slices.Clone(w.timers[len(w.timers)-16:])
-	}
-}
-
-func same(a, b dto.TaskTriggerInfo) bool {
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return string(x) == string(y)
+		if d, ok := due(a.trigger, w.last, w.begin, time.Now(), false); ok {
+			a.timer = time.AfterFunc(max(d, time.Second), func() { m.fire(w, a) })
+		}
+	})
 }
 
 // launch startet eine Aufgabe oder merkt sie vor, wenn sie gerade läuft. Nur unter mu aufrufen.
@@ -244,9 +246,12 @@ func (m *Manager) launch(w *worker, t dto.TaskTriggerInfo) {
 		w.queued = &t
 		return
 	}
-	ctx, cancel := context.WithCancel(m.ctx)
+	var ctx context.Context
+	var cancel context.CancelFunc
 	if n := dto.V(t.MaxRuntimeTicks); n > 0 {
 		ctx, cancel = context.WithTimeout(m.ctx, dto.FromTicks(n))
+	} else {
+		ctx, cancel = context.WithCancel(m.ctx)
 	}
 	w.cancel, w.stopping, w.begin, w.percent, w.done = cancel, false, time.Now(), nil, make(chan struct{})
 	m.wg.Go(func() { m.run(ctx, cancel, w) })
@@ -427,8 +432,8 @@ func (m *Manager) Close() {
 	m.mu.Lock()
 	m.active = false
 	for _, w := range m.l {
-		for _, t := range w.timers {
-			t.Stop()
+		for _, a := range w.alarms {
+			a.timer.Stop()
 		}
 		w.queued = nil
 	}
