@@ -151,6 +151,9 @@ func run(ctx context.Context, log *slog.Logger, c command) (output, error) {
 	return out, fmt.Errorf("%s: %w", toolName(c.tool), err)
 }
 
+// OwnGroup startet einen Prozess in einer eigenen Gruppe; ein Abbruch beendet dann auch alles, was er selbst gestartet hat.
+func OwnGroup(cmd *exec.Cmd) { prepare(cmd) }
+
 // redact entfernt Zugangsdaten und Abfrageteile aus Adressen, bevor sie ins Log gehen.
 func redact(args []string) []string {
 	out := make([]string, len(args))

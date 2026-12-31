@@ -23,16 +23,18 @@ import (
 	"git.3dns.eu/3DNS/instant-server/internal/library"
 	"git.3dns.eu/3DNS/instant-server/internal/metadata"
 	"git.3dns.eu/3DNS/instant-server/internal/present"
+	"git.3dns.eu/3DNS/instant-server/internal/probe"
 	"git.3dns.eu/3DNS/instant-server/internal/store"
 	"git.3dns.eu/3DNS/instant-server/internal/transcode"
 )
 
 const (
-	maxRetries = 10
-	retryAfter = time.Minute
-	cutShort   = 30 * time.Second // endet der Strom früher vor dem geplanten Ende, gilt die Aufnahme als abgebrochen
-	stillAfter = 20 * time.Second // so lange nach dem Ende hat die Bibliothek die fertige Datei sicher gelesen
-	firstRead  = 15 * time.Second // so lange läuft eine Aufnahme, bevor die Bibliothek die Datei zum ersten Mal liest
+	maxRetries  = 10
+	retryAfter  = time.Minute
+	cutShort    = 30 * time.Second // endet der Strom früher vor dem geplanten Ende, gilt die Aufnahme als abgebrochen
+	stillAfter  = 20 * time.Second // so lange nach dem Ende hat die Bibliothek die fertige Datei sicher gelesen
+	postTimeout = 12 * time.Hour   // Umwandeln und Werbung suchen dauert, aber nicht ewig
+	firstRead   = 15 * time.Second // so lange läuft eine Aufnahme, bevor die Bibliothek die Datei zum ersten Mal liest
 )
 
 // recording ist eine laufende Aufnahme (ActiveRecordingInfo).
@@ -250,7 +252,7 @@ func (s *Service) record(ctx context.Context, r *recording) {
 		}
 		return append(l, t), true
 	})
-	s.postProcess(path)
+	s.postProcess(path, postTimeout)
 	s.wg.Go(func() {
 		select {
 		case <-time.After(stillAfter):
@@ -446,7 +448,8 @@ func (s *Service) encode(ctx context.Context, q *dto.MediaSourceInfo, path strin
 	return nil
 }
 
-func (s *Service) postProcess(path string) {
+// postProcess ruft das eingestellte Programm zu einer fertigen Aufnahme auf. Hängt es, endet es samt allem, was es gestartet hat.
+func (s *Service) postProcess(path string, limit time.Duration) {
 	c := s.Config.LiveTv()
 	if blank(c.RecordingPostProcessor) {
 		return
@@ -456,8 +459,15 @@ func (s *Service) postProcess(path string) {
 		args[n] = strings.NewReplacer("{path}", path, "{Path}", path, "{PATH}", path).Replace(args[n])
 	}
 	s.log.Info("Nachbearbeitung beginnt", "programm", c.RecordingPostProcessor, "datei", filepath.Base(path))
-	cmd := exec.CommandContext(s.base, c.RecordingPostProcessor, args...)
+	ctx, cancel := context.WithTimeout(s.base, limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, c.RecordingPostProcessor, args...)
+	cmd.WaitDelay = 10 * time.Second
+	probe.OwnGroup(cmd)
 	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("nach %v beendet", limit)
+		}
 		s.log.Error("Nachbearbeitung gescheitert", "programm", c.RecordingPostProcessor, "fehler", err)
 		return
 	}

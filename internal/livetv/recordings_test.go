@@ -577,13 +577,33 @@ func TestRecordingPostProcess(t *testing.T) {
 	if err := s.SaveConfig(&o); err != nil {
 		t.Fatal(err)
 	}
-	s.postProcess(path)
+	s.postProcess(path, time.Minute)
 	b, err := os.ReadFile(out)
 	if want := "fest|" + path + "|"; err != nil || string(b) != want {
 		t.Errorf("Argumente %q, erwartet %q (%v)", b, want, err)
 	}
 	if s.Library.(*fakeLibrary).read.Load() != 1 {
 		t.Error("die Datei wird danach nicht neu gelesen")
+	}
+
+	// Ein hängendes Programm endet mit allem, was es gestartet hat.
+	if err := os.WriteFile(script, []byte(`sleep 60 & echo $! > "$(dirname "$0")/aus"; wait`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	begin := time.Now()
+	s.postProcess(path, time.Second)
+	if d := time.Since(begin); d < time.Second || d > 20*time.Second {
+		t.Errorf("beendet nach %v", d)
+	}
+	if b, err = os.ReadFile(out); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "der Kindprozess läuft weiter", func() bool {
+		st, err := os.ReadFile("/proc/" + strings.TrimSpace(string(b)) + "/stat")
+		return err != nil || strings.Contains(string(st), ") Z ")
+	})
+	if s.Library.(*fakeLibrary).read.Load() != 1 {
+		t.Error("nach dem Abbruch gilt die Datei als bearbeitet")
 	}
 }
 
