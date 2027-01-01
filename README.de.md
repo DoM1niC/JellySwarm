@@ -6,6 +6,8 @@ Der Jellyfin-Server von 3DNS, neu geschrieben in Go. Er ist ein Ersatz an Ort un
 `jellyfin.db`, gleiche Einstellungen, gleiche Kennungen. Clients, Anmeldungen und Fortschritte bleiben beim Wechsel erhalten, und das Original kann
 mit denselben Daten jederzeit wieder übernehmen. [So geht der Wechsel.](MIGRATION.de.md)
 
+JellySwarm beruht auf [Jellyfin](https://jellyfin.org) und wäre ohne die Arbeit der [Mitwirkenden](#credits-und-lizenz) dort nicht möglich. Danke!
+
 ## Zusätzlich zum Original
 - **LDAP und SSO (OpenID Connect) eingebaut.** Gelesen werden die vorhandenen `LDAP-Auth.xml` und `SSO-Auth.xml`, die Einstellungsseiten sind dieselben.
 - **Anbieter zum Erkennen** von Filmen, Serien und Musik: TMDb, OMDb, TVDB, TVmaze, AniList, Fanart.tv, MusicBrainz und TheAudioDB, je Bibliothek
@@ -168,3 +170,21 @@ Zurück zum Original: auf dem NAS `/opt/jellyfin/instant/zurueck.sh`. Das Abbild
 ## Was fehlt
 Schedules Direct und Suche nach HDHomeRun-Geräten ohne HTTP, Installation von Plugins (.NET-Plugins laufen nicht; Trakt und Webhook daher ohne Funktion), SAML, Swagger-Seiten, Metriken, Metadaten aus OPF/ComicInfo/EPUB,
 EXIF-Angaben, Anlegen fehlender Folgen, ListenBrainz. Nicht getestet: DVD-/Blu-ray-Ordner, HEIC.
+
+## Credits und Lizenz
+JellySwarm ist ein abgeleitetes Werk von [**Jellyfin**](https://github.com/jellyfin/jellyfin), dem freien Mediensystem, das selbst auf Emby 3.5.2 zurückgeht. Der Server wurde im Dezember 2026 in Go neu geschrieben, Vorlage war der
+Quelltext der [Version 12.4](https://github.com/jellyfin/jellyfin/tree/v12.4). Das Verdienst am Original gebührt dem Jellyfin-Team und [allen, die daran mitgewirkt haben](https://github.com/jellyfin/jellyfin/blob/v12.4/CONTRIBUTORS.md).
+
+| Woher | Was JellySwarm davon nutzt |
+|---|---|
+| [Jellyfin Server](https://github.com/jellyfin/jellyfin) (GPL-2.0) | Verhalten, Beschreibung der Schnittstelle und Aufbau der Datenbank; Übersetzungen, Altersfreigaben, Einstellungsseiten der eingebauten Plugins und viele Tests samt Testdaten |
+| [Jellyfin Web](https://github.com/jellyfin/jellyfin-web) (GPL-2.0) | die klassische Oberfläche unter `/web/`, im Docker-Abbild enthalten |
+| [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg) | ffmpeg mit den Grafiktreibern, im Docker-Abbild enthalten |
+| [LDAP-Plugin](https://github.com/jellyfin/jellyfin-plugin-ldapauth) ([MIT](internal/api/system_assets/ldap.LICENSE)) | Einstellungsseite und Format der `LDAP-Auth.xml` |
+| [SSO-Plugin](https://github.com/9p4/jellyfin-plugin-sso) von 9p4 | Format der `SSO-Auth.xml`; die Einstellungsseite ist eigen |
+| [ListenBrainz-Logo](internal/api/system_assets/listenbrainz-notice.md) (CC BY-SA 4.0), Schrift [Inter](https://github.com/rsms/inter) ([OFL 1.1](internal/images/font/OFL.txt)) | Logo und Schrift |
+
+JellySwarm ist ein eigenständiges Projekt von 3DNS, es gehört nicht zum Jellyfin-Projekt und wird von ihm nicht unterstützt. Probleme mit JellySwarm bitte [hier](https://git.3dns.eu/dom1nic/JellySwarm/issues) melden, nicht bei Jellyfin.
+Wer das Original unterstützen möchte: [bei Jellyfin mitmachen](https://jellyfin.org/contribute).
+
+Lizenz: [GPL-2.0](LICENSE), wie Jellyfin.
