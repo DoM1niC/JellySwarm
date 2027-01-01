@@ -25,13 +25,14 @@ Listen immer über `listing(…)` aus `js/core.js` (Suche, Filter, Sortierung, S
 Nur über `scripts/fern.sh <befehl>` (Container auf ms-s1-max), z. B. `scripts/fern.sh go test ./internal/dto`. Nicht lokal bauen.
 Im Container gibt es ffmpeg/ffprobe und sqlite3. Laufzeit einzelner Tests kurz halten (`t.Parallel()`), nichts Unbegrenztes.
 `test/referenz/start.sh` startet einen echten Jellyfin 12.4 mit Test-Mediathek zum Vergleichen.
-Weitere Skripte (parallel testen, PostgreSQL, Verbund, Rechte, Rückweg) stehen in der `README.md`.
+Weitere Skripte (parallel testen, PostgreSQL, Verbund, Rechte, Rückweg) stehen in der `README.de.md`.
 Ein Scan ohne Änderungen an den Dateien darf am Bestand nichts ändern (`TestScanUnchanged`); Entscheidungen dazu nur nach dem C#-Vorbild.
 
 ## Repository
 `https://git.3dns.eu/dom1nic/JellySwarm` ist **öffentlich**, nur Branch `main`. Jeder Push baut dort das Image und die Programme „nightly“ (`.gitea/workflows`, Aufbau wie 3DNS/meet_server).
 Die eigene Oberfläche (`/app`) und die Desktop-Apps liegen in `../webclient` (`dom1nic/JellySwarm_webclient`, pnpm). Das `Dockerfile` nimmt sie aus deren Release „nightly“: nach Änderungen dort erst
 diesen Lauf abwarten, dann hier pushen oder den Workflow „image“ starten.
+`README.md` und `MIGRATION.md` sind englisch (GitHub zeigt sie zuerst), die deutschen Fassungen heißen `….de.md`: immer beide ändern.
 Keine Zugangsdaten, Kundennamen oder Auszüge aus der Produktion einchecken.
 
 ## Produktion

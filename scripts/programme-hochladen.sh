@@ -13,7 +13,7 @@ json() { api "$1" "$2" -H 'Content-Type: application/json' -d @-; }
 
 sha256sum -- * > SHA256SUMS
 git -C "$OLDPWD" push -q -f origin "$SHA:refs/tags/nightly"
-TEXT="Der Server für Linux ohne Docker, aus Commit ${SHA:0:8}: entpacken und \`instant-server\` starten, siehe [README]($SERVER/$REPO/src/branch/main/README.md). Braucht jellyfin-ffmpeg und jellyfin-web. Entsteht bei jedem Push auf main neu."
+TEXT="Der Server für Linux ohne Docker, aus Commit ${SHA:0:8}: entpacken und \`instant-server\` starten, siehe [README]($SERVER/$REPO/src/branch/main/README.de.md). Braucht jellyfin-ffmpeg und jellyfin-web. Entsteht bei jedem Push auf main neu."
 angaben() { jq -n --arg t "$TEXT" '{tag_name: "nightly", name: "Nightly", body: $t, draft: false, prerelease: true}'; }
 R=$(api GET /tags/nightly 2>/dev/null) || R=$(angaben | json POST '')
 ID=$(jq .id <<<"$R")

@@ -1,168 +1,172 @@
 # JellySwarm
 
-Der Jellyfin-Server von 3DNS, neu geschrieben in Go. Er ist ein Ersatz an Ort und Stelle für Jellyfin **12.4**: gleiche Schnittstelle, gleiche
-`jellyfin.db`, gleiche Einstellungen, gleiche Kennungen. Clients, Anmeldungen und Fortschritte bleiben beim Wechsel erhalten, und das Original kann
-mit denselben Daten jederzeit wieder übernehmen. [So geht der Wechsel.](MIGRATION.md)
+**English** · [Deutsch](README.de.md)
 
-## Zusätzlich zum Original
-- **LDAP und SSO (OpenID Connect) eingebaut.** Gelesen werden die vorhandenen `LDAP-Auth.xml` und `SSO-Auth.xml`, die Einstellungsseiten sind dieselben.
-- **Anbieter zum Erkennen** von Filmen, Serien und Musik: TMDb, OMDb, TVDB, TVmaze, AniList, Fanart.tv, MusicBrainz und TheAudioDB, je Bibliothek
-  wählbar; dazu NFO-Dateien.
-- **Verbundene Server** (Dashboard → Plugins → Verbundene Server): Bibliotheken anderer Jellyfin-Server erscheinen hier als eigene. Der Client holt den
-  Titel direkt vom anderen Server, wenn der erreichbar ist, sonst durch diesen (Modus automatisch, direkt oder Proxy). Direkt bei einer Umwandlung geht es nur, wenn
-  dort ebenfalls JellySwarm läuft; die Gegenseite gibt dann eine Karte aus, die nur für einen Titel und zwölf Stunden gilt.
-- **Beliebig viele Server mit einem Schlüssel verbinden**, siehe unten.
-- **Verwaltung und Statistik unter `/admin`**, siehe unten.
-- **Anzeigenamen aus LDAP und SSO:** Benutzer erscheinen mit vollem Namen (`displayName` bzw. `name`), angemeldet wird sich weiter mit dem Benutzernamen. Unter `/admin/users` lässt sich der Name ändern.
-- **Eigene Oberfläche unter `/app`** im Stil der Apple-TV-App, dazu [Apps](#clients) für Android, Android TV, Windows, macOS und Linux.
-- **Zusammen schauen (SyncPlay) übersteht Aussetzer:** Reißt bei jemandem die Verbindung ab, bleibt der Platz in der Gruppe 30 Sekunden frei. Wer später dazukommt, steigt ein, ohne dass es bei den anderen anhält (im Original hält es an). `GET /Instant/Groups`
-  nennt der eigenen Oberfläche Titel, Teilnehmer und auf wen gerade gewartet wird. Die gewohnten Clients schauen unverändert mit.
-- **PostgreSQL** statt SQLite, siehe unten.
+The Jellyfin server by 3DNS, rewritten in Go. It is a drop-in replacement for Jellyfin **12.4**: same API, same `jellyfin.db`, same settings, same IDs.
+Clients, sign-ins and watch progress survive the switch, and the original can take over again with the same data at any time. [How to switch.](MIGRATION.md)
+
+> [!NOTE]
+> The web interface and the apps are available in English and German. The administration pages under `/admin` and the server's log messages are currently in German only, so this page gives their labels in German with a translation.
+
+## What it adds to the original
+- **LDAP and SSO (OpenID Connect) built in.** It reads your existing `LDAP-Auth.xml` and `SSO-Auth.xml`, and the settings pages are the same.
+- **Metadata providers** for movies, shows and music: TMDb, OMDb, TVDB, TVmaze, AniList, Fanart.tv, MusicBrainz and TheAudioDB, selectable per
+  library, plus NFO files.
+- **Connected servers** (Dashboard → Plugins → “Verbundene Server”): libraries of other Jellyfin servers appear here as your own. The client fetches the
+  title directly from the other server if it can reach it, otherwise through this one (mode: automatic, direct or proxy). Direct access to transcoded titles only works if
+  the other side runs JellySwarm as well; it then issues a ticket that is valid for just one title and twelve hours.
+- **Connect any number of servers with a single key**, see below.
+- **Administration and statistics under `/admin`**, see below.
+- **Display names from LDAP and SSO:** users appear with their full name (`displayName` or `name`) but still sign in with their user name. The name can be changed under `/admin/users`.
+- **Its own interface under `/app`** in the style of the Apple TV app, plus [apps](#clients) for Android, Android TV, Windows, macOS and Linux.
+- **Watching together (SyncPlay) survives dropouts:** if someone loses the connection, their place in the group is kept for 30 seconds. Anyone joining later drops in without pausing it for the others (the original pauses). `GET /Instant/Groups`
+  tells the JellySwarm interface the title, the participants and who everyone is waiting for. The usual clients can join in unchanged.
+- **PostgreSQL** instead of SQLite, see below.
 
 ## Clients
-Alle Jellyfin-Apps funktionieren weiter. Dazu gibt es eigene, die JellySwarm ganz ausnutzen:
+All Jellyfin apps keep working. There are also dedicated ones that make full use of JellySwarm:
 
-| Gerät | Client | Bekommen |
+| Device | Client | Get it |
 |---|---|---|
-| Browser am Rechner, Handy und Tablet | [JellySwarm Web](https://git.3dns.eu/dom1nic/JellySwarm_webclient) | schon dabei: `http://<server>:8096/app/` |
-| Android, Android TV und Google TV | [JellySwarm für Android](https://git.3dns.eu/dom1nic/JellySwarm_android), ohne Google-Dienste | [JellySwarm.apk](https://git.3dns.eu/dom1nic/JellySwarm_android/releases/download/nightly/JellySwarm.apk), aktualisiert sich selbst |
+| Browser on computer, phone and tablet | [JellySwarm Web](https://git.3dns.eu/dom1nic/JellySwarm_webclient) | already included: `http://<server>:8096/app/` |
+| Android, Android TV and Google TV | [JellySwarm for Android](https://git.3dns.eu/dom1nic/JellySwarm_android), without Google services | [JellySwarm.apk](https://git.3dns.eu/dom1nic/JellySwarm_android/releases/download/nightly/JellySwarm.apk), updates itself |
 | Windows | [JellySwarm Desktop](https://git.3dns.eu/dom1nic/JellySwarm_webclient#desktop-app) | [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-windows-x64.exe) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-windows-arm64.exe) |
-| macOS | JellySwarm Desktop | [Apple-Chip](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-mac-arm64.zip) · [Intel](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-mac-x64.zip) |
-| Linux | JellySwarm Desktop | AppImage [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.AppImage) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-arm64.AppImage), Debian und Ubuntu [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.deb) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-arm64.deb), Arch [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.pacman) |
-| iPhone, iPad, Apple TV, Samsung, LG, Roku … | [die Apps von Jellyfin](https://jellyfin.org/downloads/clients/) | im jeweiligen Store |
+| macOS | JellySwarm Desktop | [Apple silicon](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-mac-arm64.zip) · [Intel](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-mac-x64.zip) |
+| Linux | JellySwarm Desktop | AppImage [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.AppImage) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-arm64.AppImage), Debian and Ubuntu [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.deb) · [arm64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-arm64.deb), Arch [x64](https://git.3dns.eu/dom1nic/JellySwarm_webclient/releases/download/nightly/JellySwarm-linux-x64.pacman) |
+| iPhone, iPad, Apple TV, Samsung, LG, Roku … | [the Jellyfin apps](https://jellyfin.org/downloads/clients/) | in the respective store |
 
-Dieselben Downloads stehen in der Oberfläche unter Einstellungen → Info, das eigene Gerät zuoberst. Die Desktop-Apps holen beim Start selbst die neueste Fassung (`.deb` und `.pacman` fragen vorher nach dem Passwort). x64 ist der gewöhnliche PC, arm64 sind Rechner mit Snapdragon oder Raspberry Pi. Hinweise zum ersten Start (Windows und
-macOS warnen, weil die Pakete kein Zertifikat tragen) stehen in der [Anleitung des Webclients](https://git.3dns.eu/dom1nic/JellySwarm_webclient#desktop-app).
+The same downloads are available in the interface under Settings → About, with your own device at the top. The desktop apps fetch the latest version themselves on start (`.deb` and `.pacman` ask for your password first). x64 is the ordinary PC; arm64 means computers with Snapdragon or a Raspberry Pi. Notes on the first start (Windows and
+macOS show a warning because the packages are not signed with a certificate) are in the [web client's guide](https://git.3dns.eu/dom1nic/JellySwarm_webclient#desktop-app).
 
-## Verwaltung und Statistik
-`http://<server>:8096/admin` öffnet neben der gewohnten Weboberfläche eine zweite für Administratoren (im Dashboard unter Plugins → „Verwaltung und Statistik“).
-Wer in der Weboberfläche angemeldet ist, ist es auch dort; sonst geht es mit Benutzername und Passwort (auch LDAP) oder per SSO hinein, jeweils nur für Administratoren. Jede Seite hat eine eigene Adresse, etwa `/admin/settings/network` oder `/admin/stats`.
-Alle Listen lassen sich durchsuchen, filtern, sortieren und seitenweise blättern (25 bis 200 Einträge). Auswahl und Seite stehen in der Adresse und überstehen Neuladen und Lesezeichen.
-Ein Rechtsklick auf einen Eintrag (am Handy ein langer Druck, auf Karten auch „⋯“) zeigt, was sich damit tun lässt, etwa ein Konto sperren oder eine Bibliothek einlesen. Mit Umschalt kommt das Menü des Browsers.
-- **Übersicht:** was gerade läuft und auf welchem Weg, Auslastung, Speicherplatz, letzte Ereignisse.
-- **Statistik:** welcher Film und welche Serie wie oft, wie lange und von wem gesehen wurde, ob zu Ende oder nur angebrochen und bis wohin; dazu Zeiten, Programme, Umwandlungen
-  mit Grund, nie Gesehenes und CSV zum Mitnehmen.
-- **Filme und Serien:** einzelne Titel suchen, auch gezielt die nicht erkannten, und dem richtigen Eintrag zuordnen, per Titel, IMDb-Kennung oder Link von TMDb, IMDb, TVDB, AniList. Angaben, Mitwirkende und Bilder lassen sich ändern
-  und vor dem nächsten Einlesen schützen, auch für Staffeln und Folgen.
-- **Alle Einstellungen des Servers,** die etwas bewirken: Benutzer und Rechte, Bibliotheken und Anbieter, Umwandlung, Netzwerk, LDAP, SSO, verbundene Server, Aufgaben, Protokolle,
-  API-Schlüssel, Sicherungen, Neustart. Strg+K sucht darin.
+## Administration and statistics
+`http://<server>:8096/admin` opens a second web interface for administrators alongside the usual one (in the dashboard under Plugins → “Verwaltung und Statistik”).
+If you are signed in to the web interface, you are signed in there too; otherwise use your user name and password (LDAP works as well) or SSO. It is open to administrators only. Every page has its own address, such as `/admin/settings/network` or `/admin/stats`.
+All lists can be searched, filtered, sorted and paged through (25 to 200 entries). Selection and page are part of the address, so they survive reloads and bookmarks.
+Right-clicking an entry (a long press on phones, or “⋯” on cards) shows what you can do with it, such as disabling an account or scanning a library. Hold Shift to get the browser's own menu.
+- **Overview:** what is playing right now and by which method, load, disk space, latest events.
+- **Statistics:** which movie or show was watched how often, for how long and by whom, whether it was finished or only started and how far; plus times of day, clients, transcodes
+  with their reason, titles never watched, and CSV export.
+- **Movies and shows:** find individual titles, including specifically the unidentified ones, and match them to the right entry by title, IMDb ID or a link from TMDb, IMDb, TVDB or AniList. Details, cast and crew, and images can be edited
+  and protected from the next scan, for seasons and episodes too.
+- **All server settings** that have an effect: users and permissions, libraries and providers, transcoding, network, LDAP, SSO, connected servers, tasks, logs,
+  API keys, backups, restart. Ctrl+K searches them.
 
-Auch ohne Verwaltungsrecht gibt es für jeden Angemeldeten: die eigene Statistik (`/Instant/Me/Stats`, `/Instant/Me/History`), was neu dazugekommen ist und wie viel (`/Instant/News`,
-`/Instant/News/Items`) und was auf dem Server gerade beliebt ist, ohne Namen und Zahlen (`/Instant/Popular`). Jeder sieht nur Titel, die er öffnen darf.
+Without administrator rights, every signed-in user still gets their own statistics (`/Instant/Me/Stats`, `/Instant/Me/History`), what was added recently and how much (`/Instant/News`,
+`/Instant/News/Items`), and what is currently popular on the server, without names or numbers (`/Instant/Popular`). Everyone only sees titles they are allowed to open.
 
-Als zu Ende gesehen gilt ein Titel, wenn er bis zur Marke unter Einstellungen → Wiedergabe → „Gesehen ab“ lief und mindestens 40 % davon wirklich abgespielt wurden; Vorspulen reicht also nicht.
-Beim ersten Start werden frühere Wiedergaben aus dem Plugin „Playback Reporting“ und dem Aktivitätsprotokoll übernommen. Die Aufzeichnung lässt sich abschalten, je Benutzer auslassen,
-zeitlich begrenzen und löschen (Einstellungen → Statistik). Sie liegt in der eigenen Tabelle `InstantPlaybacks`, das Original übergeht sie.
+A title counts as finished if it ran up to the mark set under Einstellungen → Wiedergabe → “Gesehen ab” (Settings → Playback → Watched from) and at least 40% of it was actually played, so skipping ahead is not enough.
+On first start, earlier plays are imported from the “Playback Reporting” plugin and the activity log. Recording can be turned off, skipped for individual users,
+limited in time and deleted (Einstellungen → Statistik). It is stored in a separate table, `InstantPlaybacks`, which the original ignores.
 
-![Statistik in der Verwaltung](docs/statistik.webp)
+![Statistics in the administration](docs/statistik.webp)
 
-## Live-TV
-Sender kommen aus M3U-Listen (Adresse oder Datei) und von HDHomeRun-Geräten, das Programm aus XMLTV (auch gzip). Eingerichtet wird beides unter `/admin/livetv`, dort lässt sich auch zuordnen, welcher Sender welches Programm bekommt;
-Aufnahmeordner, Vor- und Nachlauf stehen unter `/admin/settings/livetv`. `livetv.xml`, `timers.json`, `seriestimers.json` und die Einträge in der Datenbank sind dieselben wie beim Original.
-Mehrere Zuschauer eines Senders teilen sich einen Strom, auch mit einer Aufnahme. Adressen von Anbietern (oft mit Zugangsdaten) sehen nur Administratoren, Clients spielen immer über diesen Server.
-Von HLS-Sendern holt der Server nur die beste Bildgröße und ihren Ton. Das Einschalten dauert so ein bis zwei Sekunden; „In Echtzeit einlesen“ ist für echte Sender nicht nötig.
-Sehen darf Live-TV, wer das Recht dazu hat; Aufnehmen ist ein eigenes Recht. Beides lässt sich unter `/admin/users` mit „Mehrere auswählen“ für viele Konten auf einmal setzen.
-Aufnahmen gehören in einen eigenen Ordner, nicht in eine vorhandene Serienbibliothek: Die Regel „nur die letzten n Folgen behalten“ löscht wie beim Original ältere Folgen im ganzen Ordner der Serie.
+## Live TV
+Channels come from M3U playlists (URL or file) and HDHomeRun devices, the program guide from XMLTV (gzip works too). Both are set up under `/admin/livetv`, where you can also assign which channel gets which guide data;
+recording folders and the padding before and after recordings are under `/admin/settings/livetv`. `livetv.xml`, `timers.json`, `seriestimers.json` and the database entries are the same as in the original.
+Several viewers of a channel share one stream, also with a recording. Provider addresses (which often contain credentials) are visible to administrators only; clients always play through this server.
+From HLS channels, the server fetches only the best picture size and its audio, so tuning in takes one to two seconds; “In Echtzeit einlesen” (read in real time) is not needed for real channels.
+Live TV can be watched by anyone who has the permission for it; recording is a separate permission. Both can be set for many accounts at once under `/admin/users` with “Mehrere auswählen” (select several).
+Recordings belong in a folder of their own, not in an existing TV library: as in the original, the rule “keep only the last n episodes” deletes older episodes in the entire folder of the series.
 
-## Problemmeldungen
-In der neuen Oberfläche hat jeder Titel im Menü „…“ den Punkt „Problem melden“ (Bild, Ton, Untertitel, Wiedergabe, Angaben, fehlende Folge, Anderes), im Abspieler steht die laufende Stelle gleich dabei. Unter
-`/admin/reports` lassen sich Meldungen filtern, beantworten und erledigen; wie viele offen sind, steht im Menü. Antwort und Stand liest der Benutzer unter Einstellungen → Meldungen. Über die Schnittstelle:
-`/Instant/Me/Reports` (eigene) und `/Instant/Reports` (alle, nur Verwaltung). Gespeichert wird in der eigenen Tabelle `InstantReports`.
+## Problem reports
+In the new interface, the “…” menu of every title has the item “Report a problem” (picture, audio, subtitles, playback, details, missing episode, other); in the player, the current position is included. Under
+`/admin/reports`, reports can be filtered, answered and closed; the menu shows how many are open. Users find the reply and status under Settings → Reports. Via the API:
+`/Instant/Me/Reports` (your own) and `/Instant/Reports` (all, administrators only). Reports are stored in a separate table, `InstantReports`.
 
-![Eine Meldung bearbeiten](docs/meldung.webp)
+![Handling a report](docs/meldung.webp)
 
-## Neue Oberfläche und Desktop-App
-Die eigene Oberfläche (`/app/`) ist überall dabei, im Docker-Abbild wie in den Paketen, und öffnet sich nach der Einrichtung von selbst. Wer lieber die gewohnte von Jellyfin hat, stellt das unter `/admin/settings/branding`
-um („Die Adresse des Servers öffnet“). Mit „Neue Oberfläche“ (Vorgabe) führen dort auch Lesezeichen und geteilte Links auf `/web/` hin: Sie öffnen denselben Titel, und wer im Browser angemeldet war, bleibt es (über Quick Connect). Die Jellyfin-Apps, die `/web/`
-in ihr eigenes Fenster laden (Android, iPhone, Windows, Mac, Linux, Xbox, LG), bekommen weiter die gewohnte Oberfläche; im Browser geht das mit `/web/?classic=1`. Mit „Nur die neue Oberfläche“ ist im Browser auch das gesperrt; alte Adressen führen
-immer zur passenden Seite der neuen.
-Teilt jemand die Adresse in einem Messenger, zeigt die Vorschau Namen, Beschreibung und ein Bild des Servers (`/app/og.jpg`; mit eingeschaltetem Startbild liegt dieses darunter). Der Name steht auch im Titel des
-Browserfensters. Beschreibung und Bild: `/admin/settings/branding`, „Linkvorschau“. Titel aus der Mediathek verrät die Vorschau nie.
-Ihre Dateien liegen im Ordner `jellyswarm-web` neben dem Programm (anderer Ort: `JELLYSWARM_APP_DIR` oder `--appdir`). Quelltext und die Apps für Windows, macOS und
-Linux (x64 und arm64): [JellySwarm_webclient](https://git.3dns.eu/dom1nic/JellySwarm_webclient).
+## New interface and desktop app
+JellySwarm's own interface (`/app/`) is included everywhere, in the Docker image as well as in the packages, and opens by default after setup. If you prefer the familiar Jellyfin interface, change it under `/admin/settings/branding`
+(“Die Adresse des Servers öffnet”, what the server address opens). With “Neue Oberfläche” (new interface, the default), bookmarks and shared links to `/web/` lead there as well: they open the same title, and anyone signed in in the browser stays signed in (via Quick Connect). The Jellyfin apps that load `/web/`
+in their own window (Android, iPhone, Windows, Mac, Linux, Xbox, LG) still get the familiar interface; in the browser, `/web/?classic=1` does the same. With “Nur die neue Oberfläche” (new interface only), that is blocked in the browser too; old addresses
+then always lead to the matching page of the new one.
+When someone shares the address in a messenger, the preview shows the server's name, description and a picture (`/app/og.jpg`; if the splash screen is enabled, it is used as the background). The name also appears in the title of the
+browser window. Description and picture: `/admin/settings/branding`, “Linkvorschau” (link preview). The preview never reveals titles from your library.
+The files are in the folder `jellyswarm-web` next to the binary (to use another location: `JELLYSWARM_APP_DIR` or `--appdir`). Source code and the apps for Windows, macOS and
+Linux (x64 and arm64): [JellySwarm_webclient](https://git.3dns.eu/dom1nic/JellySwarm_webclient).
 
-## Server verbinden
-Dashboard → Plugins → Verbundene Server:
-1. Auf einem Server „Schlüssel erstellen“ (gültig 1 Stunde bis 30 Tage, jederzeit zurückziehbar).
-2. Denselben Schlüssel auf allen anderen Servern unter „Schlüssel einlösen“ eintragen.
+## Connecting servers
+Dashboard → Plugins → “Verbundene Server” (connected servers):
+1. On one server, choose “Schlüssel erstellen” (create key; valid for 1 hour to 30 days, can be revoked at any time).
+2. Enter the same key on all other servers under “Schlüssel einlösen” (redeem key).
 
-Danach sieht jeder Server die Bibliotheken aller anderen, auch untereinander. War einer beim Beitritt nicht erreichbar, holt der Abgleich (alle 30 Minuten) das nach.
-- Beide Seiten weisen sich gegenseitig aus. Das Geheimnis im Schlüssel geht nie über die Leitung; ausgetauschte Zugänge sind damit verschlüsselt und an die eine Anfrage gebunden.
-- Jede Verbindung bekommt auf jeder Seite ein eigenes Konto „Server …“ ohne Verwaltungsrechte. Es sieht nur die freigegebenen eigenen Bibliotheken, nie die eines dritten Servers;
-  ändern lässt sich das in der Benutzerverwaltung.
-- „Trennen“ wirkt auf beiden Seiten und bleibt, bis jemand einen neuen Schlüssel einlöst. Einen Schlüssel zurückzuziehen, trennt bestehende Verbindungen nicht.
-- Ein Original-Jellyfin versteht keine Schlüssel und wird mit Benutzer und Passwort verbunden.
+After that, every server sees the libraries of all the others, and they see each other's too. If one was unreachable when another joined, the sync (every 30 minutes) catches up.
+- Both sides authenticate each other. The secret in the key never travels over the wire; exchanged credentials are encrypted with it and bound to that one request.
+- Each connection gets its own account “Server …” on each side, without administrator rights. It only sees the local libraries you have shared, never those of a third server;
+  you can change this in the user management.
+- “Trennen” (disconnect) takes effect on both sides and lasts until someone redeems a new key. Revoking a key does not end existing connections.
+- An original Jellyfin does not understand keys and is connected with a user name and password.
 
-Zwischen Servern über das Internet nur `https://` verwenden: Nach dem Verbinden steht der Zugang wie bei jedem Jellyfin-Client in den Anfragen.
+Between servers on the internet, use `https://` only: once connected, the credentials are part of the requests, as with any Jellyfin client.
 
-## Installieren
-**Du hast schon Jellyfin?** [Von Jellyfin zu JellySwarm wechseln](MIGRATION.md) führt in vier Schritten hin und bei Bedarf wieder zurück.
+## Installation
+**Already running Jellyfin?** [Switching from Jellyfin to JellySwarm](MIGRATION.md) takes you there in four steps, and back again if needed.
 
-**Neu anfangen mit Docker**, die neue Oberfläche ist dabei:
+**Starting fresh with Docker**, new interface included:
 ```bash
 docker run -d --name jellyswarm --hostname jellyswarm --restart unless-stopped -p 8096:8096 \
-  -v ./config:/config -v ./cache:/cache -v /srv/medien:/medien:ro git.3dns.eu/dom1nic/jellyswarm:nightly
+  -v ./config:/config -v ./cache:/cache -v /srv/media:/media:ro git.3dns.eu/dom1nic/jellyswarm:nightly
 ```
-Danach `http://<server>:8096` öffnen und einrichten. Mit Compose, Caddy und Zertifikat: die Vorlage `compose.yaml` unten.
+Then open `http://<server>:8096` and set it up. With Compose, Caddy and a certificate: see the `compose.yaml` template below.
 
-Bei jedem Push auf `main` entsteht der Stand „nightly“ neu und ersetzt den vorigen, für **x64 und arm64**:
-- **Docker:** `git.3dns.eu/dom1nic/jellyswarm:nightly` statt `jellyfin/jellyfin:12.4`, Ordner und Port bleiben gleich. Docker wählt die passende Plattform selbst.
-- **Ohne Docker:** `jellyswarm-linux-x64.tar.gz` oder `jellyswarm-linux-arm64.tar.gz` aus dem Release [nightly](https://git.3dns.eu/dom1nic/JellySwarm/releases/tag/nightly).
-  Dazu gehören `jellyfin-ffmpeg` und `jellyfin-web` (`--ffmpeg`, `--webdir`), für Logos im SVG-Format `rsvg-convert` (Paket `librsvg2-bin`).
+Every push to `main` rebuilds “nightly” and replaces the previous one, for **x64 and arm64**:
+- **Docker:** `git.3dns.eu/dom1nic/jellyswarm:nightly` instead of `jellyfin/jellyfin:12.4`; folders and port stay the same. Docker picks the right platform by itself.
+- **Without Docker:** `jellyswarm-linux-x64.tar.gz` or `jellyswarm-linux-arm64.tar.gz` from the [nightly](https://git.3dns.eu/dom1nic/JellySwarm/releases/tag/nightly) release.
+  You also need `jellyfin-ffmpeg` and `jellyfin-web` (`--ffmpeg`, `--webdir`), and `rsvg-convert` for logos in SVG format (package `librsvg2-bin`).
 
-Vorlagen in [`deploy/beispiele`](deploy/beispiele):
+Templates in [`deploy/beispiele`](deploy/beispiele) (comments in German):
 
-| Datei | Zweck |
+| File | Purpose |
 |---|---|
-| `compose.yaml`, `.env.beispiel` | JellySwarm mit Caddy davor, Zertifikat inbegriffen |
-| `compose.postgres.yaml` | dazu PostgreSQL |
-| `Caddyfile` | Caddy, im Container wie direkt auf dem Rechner |
+| `compose.yaml`, `.env.beispiel` | JellySwarm behind Caddy, certificate included |
+| `compose.postgres.yaml` | adds PostgreSQL |
+| `Caddyfile` | Caddy, in a container or directly on the machine |
 | `nginx.conf` | nginx |
-| `jellyswarm.conf` | JellySwarm im Dienst des Debian- oder Ubuntu-Pakets `jellyfin`; Löschen der Datei führt zurück zum Original |
-| `jellyswarm.service` | eigener systemd-Dienst ohne dieses Paket |
+| `jellyswarm.conf` | JellySwarm in the service of the Debian or Ubuntu package `jellyfin`; deleting the file takes you back to the original |
+| `jellyswarm.service` | separate systemd service without that package |
 
-Hinter Caddy oder nginx gehört dessen Adresse unter `/admin/settings/network` in „Bekannte Proxys“ (danach neu starten). Sonst hält der Server alle Zugriffe für solche des Proxys, und
-Regeln für Heimnetz und Internet greifen falsch; im Protokoll steht dann ein Hinweis. Adressen aus dem Internet weist der Server nach 20 falschen Anmeldungen für höchstens
-fünf Minuten ab. Caddyfile und nginx.conf zeigen auch, wie `/admin` nur aus dem Heimnetz erreichbar ist.
+Behind Caddy or nginx, add the proxy's address under `/admin/settings/network` in “Bekannte Proxys” (known proxies) and restart. Otherwise the server takes all requests to be the proxy's own, and
+rules for the home network and the internet are applied incorrectly; the log then contains a hint. After 20 failed sign-ins, the server turns away addresses from the internet for
+at most five minutes. Caddyfile and nginx.conf also show how to make `/admin` reachable from the home network only.
 
-## Starten
-Wie das Original: gleiche Schalter (`--datadir`, `--configdir` …) und Umgebungsvariablen (`JELLYFIN_DATA_DIR` …). Jede davon gilt auch mit
-`JELLYSWARM_` am Anfang; steht beides da, geht dieser Name vor. Wer sich den Rückweg offenhalten will, bleibt bei `JELLYFIN_`, denn nur das versteht auch das Original. Das `Dockerfile` übernimmt aus
-`jellyfin/jellyfin:12.4` ffmpeg, Grafiktreiber, Schriften und die alte Oberfläche, nicht aber den .NET-Server. Zusätzlich:
+## Running
+Like the original: same switches (`--datadir`, `--configdir` …) and environment variables (`JELLYFIN_DATA_DIR` …). Each of them also works with
+`JELLYSWARM_` as the prefix; if both are set, that name wins. If you want to keep the way back open, stay with `JELLYFIN_`, because that is the only one the original understands. From
+`jellyfin/jellyfin:12.4`, the `Dockerfile` takes ffmpeg, graphics drivers, fonts and the old interface, but not the .NET server. In addition:
 
-| Variable | Bedeutung |
+| Variable | Meaning |
 |---|---|
-| `JELLYSWARM_DATABASE_URL` | `postgres://…` statt `jellyfin.db` |
-| `JELLYSWARM_APP_DIR` | Ordner der eigenen Oberfläche, sonst `jellyswarm-web` neben dem Programm |
+| `JELLYSWARM_DATABASE_URL` | `postgres://…` instead of `jellyfin.db` |
+| `JELLYSWARM_APP_DIR` | folder of JellySwarm's own interface, by default `jellyswarm-web` next to the binary |
 | `JELLYSWARM_LOG_LEVEL` | `debug`, `info`, `warn`, `error` |
-| `JELLYSWARM_SLOW_QUERY` | Abfragen ab dieser Dauer protokollieren, z. B. `50ms` |
+| `JELLYSWARM_SLOW_QUERY` | log queries that take at least this long, e.g. `50ms` |
 
-Die früheren Namen dieser vier (`INSTANT_…`) gelten weiter.
+The former names of these four (`INSTANT_…`) still work.
 
-**Umzug auf PostgreSQL:** im Dashboard eine Sicherung anlegen, dann den Server einmal mit `JELLYSWARM_DATABASE_URL=…` und `--restore-archive <zip>` starten. Die SQLite-Datei bleibt liegen.
-Zurück zum Original geht es danach nur noch mit dem Stand der SQLite-Datei.
+**Moving to PostgreSQL:** create a backup in the dashboard, then start the server once with `JELLYSWARM_DATABASE_URL=…` and `--restore-archive <zip>`. The SQLite file is left in place.
+After that, going back to the original is only possible with the state of the SQLite file.
 
-## Entwickeln
-Gebaut und getestet wird auf `ms-s1-max` in Wegwerf-Containern:
+## Development
+Builds and tests run on `ms-s1-max` in throwaway containers:
 
-| Befehl | Zweck |
+| Command | Purpose |
 |---|---|
-| `scripts/fern.sh go test ./internal/dto` | einzelner Befehl |
-| `scripts/teile.sh './internal/api' './internal/store'` | mehrere Prüfungen gleichzeitig, zeigt nur das Nötige |
-| `scripts/pg.sh ./internal/db ./internal/store` | Tests gegen PostgreSQL |
-| `scripts/binaer.sh <ziel>` / `scripts/abbild.sh` | Programm bzw. Abbild bauen |
-| `test/referenz/start.sh` | echter Jellyfin 12.4 mit Test-Mediathek; Voraussetzung für `verbund/start.sh`, `rechte` und `rueckweg` |
-| `test/verbund/start.sh` | verbindet einen Instant Server mit dem Original |
-| `test/verbund/schluessel.sh` | verbindet drei Instant Server mit einem Schlüssel (`PG=1`: mit PostgreSQL); braucht nur `scripts/abbild.sh` und die Test-Mediathek |
-| `test/rechte/start.sh` | vergleicht die Zugriffsrechte aller Routen mit dem Original |
-| `test/rueckweg/start.sh` | prüft, dass das Original die Daten danach übernehmen kann |
+| `scripts/fern.sh go test ./internal/dto` | single command |
+| `scripts/teile.sh './internal/api' './internal/store'` | several checks at once, shows only what matters |
+| `scripts/pg.sh ./internal/db ./internal/store` | tests against PostgreSQL |
+| `scripts/binaer.sh <target>` / `scripts/abbild.sh` | build the binary or the image |
+| `test/referenz/start.sh` | real Jellyfin 12.4 with a test library; required by `verbund/start.sh`, `rechte` and `rueckweg` |
+| `test/verbund/start.sh` | connects a JellySwarm server to the original |
+| `test/verbund/schluessel.sh` | connects three JellySwarm servers with one key (`PG=1`: with PostgreSQL); only needs `scripts/abbild.sh` and the test library |
+| `test/rechte/start.sh` | compares the access rights of all routes with the original |
+| `test/rueckweg/start.sh` | verifies that the original can take over the data afterwards |
 
-## Ausrollen auf dem NAS
-`scripts/nas.sh` holt das fertige Abbild aus der Registry (es muss zum aktuellen Commit gehören) und stellt um, sobald niemand mehr schaut (`scripts/nas.sh vorbereiten` legt nur das Abbild bereit; danach auf dem NAS `SOFORT=1 ./umstellen.sh <abbild>`, wenn es nicht warten soll). Eine neuere Umstellung löst eine noch wartende ab. Der Container heißt `jellyswarm`; der Ordner bleibt `/opt/jellyfin`, weil seine Pfade in der Datenbank stehen. Für den Wechsel werden Datenbank und Einstellungen nach
-`/opt/jellyfin/backup-vor-instant-…` gesichert: Stimmt danach etwas nicht, kommt der alte Stand von selbst zurück, sonst wird die Sicherung gleich gelöscht. Verlauf: `/var/log/jellyfin-instant.log`.
+## Deploying to the NAS
+`scripts/nas.sh` fetches the finished image from the registry (it must belong to the current commit) and switches over as soon as nobody is watching (`scripts/nas.sh vorbereiten` only prepares the image; then run `SOFORT=1 ./umstellen.sh <image>` on the NAS if it should not wait). A newer switchover replaces one that is still waiting. The container is called `jellyswarm`; the folder remains `/opt/jellyfin` because its paths are stored in the database. For the switchover, the database and settings are backed up to
+`/opt/jellyfin/backup-vor-instant-…`: if something is wrong afterwards, the old state is restored automatically, otherwise the backup is deleted right away. History: `/var/log/jellyfin-instant.log`.
 
-Zurück zum Original: auf dem NAS `/opt/jellyfin/instant/zurueck.sh`. Das Abbild `jellyfin/jellyfin:12.4` wird dabei geladen, die Daten bleiben, auch die Fortschritte seit der Umstellung.
+Back to the original: run `/opt/jellyfin/instant/zurueck.sh` on the NAS. This downloads the image `jellyfin/jellyfin:12.4`; the data stays, including progress made since the switch.
 
-## Was fehlt
-Schedules Direct und Suche nach HDHomeRun-Geräten ohne HTTP, Installation von Plugins (.NET-Plugins laufen nicht; Trakt und Webhook daher ohne Funktion), SAML, Swagger-Seiten, Metriken, Metadaten aus OPF/ComicInfo/EPUB,
-EXIF-Angaben, Anlegen fehlender Folgen, ListenBrainz. Nicht getestet: DVD-/Blu-ray-Ordner, HEIC.
+## What is missing
+Schedules Direct and discovery of HDHomeRun devices without HTTP, plugin installation (.NET plugins do not run, so Trakt and Webhook have no function), SAML, Swagger pages, metrics, metadata from OPF/ComicInfo/EPUB,
+EXIF data, creation of missing episodes, ListenBrainz. Not tested: DVD/Blu-ray folders, HEIC.
