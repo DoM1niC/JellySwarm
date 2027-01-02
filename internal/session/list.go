@@ -41,8 +41,9 @@ type sess struct {
 	liveItem                        dto.ID // Sender zu play.LiveStreamId
 	playSession                     string
 	nowPlaying, nowViewing          *dto.BaseItemDto
-	item                            *store.Item // FullNowPlayingItem
-	queue                           []dto.QueueItem
+	item                            *store.Item     // FullNowPlayingItem
+	queue                           []dto.QueueItem // mit dem Ende der letzten Wiedergabe gemeldet; daraus entsteht wie im Original eine SyncPlay-Gruppe
+	running                         []dto.QueueItem // Warteschlange der laufenden Wiedergabe, damit ein anderes Gerät sie übernehmen kann
 	playlistItem                    string
 	transcoding                     *dto.TranscodingInfo
 	socks                           []*conn
@@ -62,12 +63,15 @@ func newPlayState() dto.PlayerStateInfo {
 
 // dto ist ToSessionInfoDto; mu ist gehalten.
 func (s *sess) dto(serverID string) dto.SessionInfoDto {
-	play := s.play
+	play, queue := s.play, s.queue
+	if s.running != nil {
+		queue = s.running
+	}
 	return dto.SessionInfoDto{
 		PlayState: &play, AdditionalUsers: append([]dto.SessionUserInfo{}, s.extra...), Capabilities: s.caps, RemoteEndPoint: s.remote,
 		PlayableMediaTypes: s.caps.PlayableMediaTypes, SupportedCommands: s.caps.SupportedCommands, Id: s.id, UserId: s.user, UserName: s.userName, Client: s.client,
 		LastActivityDate: s.last, LastPlaybackCheckIn: s.checkIn, LastPausedDate: s.paused.Ptr(), DeviceName: s.name, DeviceId: s.deviceID, HasCustomDeviceName: s.customName,
-		NowPlayingItem: s.nowPlaying, NowViewingItem: s.nowViewing, NowPlayingQueue: append([]dto.QueueItem{}, s.queue...), PlaylistItemId: s.playlistItem,
+		NowPlayingItem: s.nowPlaying, NowViewingItem: s.nowViewing, NowPlayingQueue: append([]dto.QueueItem{}, queue...), PlaylistItemId: s.playlistItem,
 		ApplicationVersion: s.version, TranscodingInfo: s.transcoding, IsActive: true, SupportsMediaControl: s.supportsControl(), SupportsRemoteControl: s.supportsControl(),
 		ServerId: serverID, UserPrimaryImageTag: s.imageTag,
 	}

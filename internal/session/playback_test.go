@@ -138,6 +138,31 @@ func TestPlaybackReports(t *testing.T) {
 	}
 }
 
+// Ein anderes Gerät übernimmt die laufende Wiedergabe samt ihrer Warteschlange: Sie muss vom Beginn an zu sehen sein und mit dem Ende verschwinden.
+func TestRunningQueue(t *testing.T) {
+	t.Parallel()
+	e := neu(t, nil)
+	ctx, id := t.Context(), e.sitzung("tv", e.admin)
+	laenge := func(wann string, soll int) {
+		t.Helper()
+		if s, _ := e.Get(id); len(s.NowPlayingQueue) != soll {
+			t.Errorf("%s: %d Titel statt %d", wann, len(s.NowPlayingQueue), soll)
+		}
+	}
+	liste := []dto.QueueItem{{Id: matrix}, {Id: dto.NewID()}}
+	e.ok(e.PlaybackStart(ctx, id, dto.PlaybackStartInfo{ItemId: matrix, NowPlayingQueue: liste}))
+	laenge("Beginn", 2)
+	e.ok(e.PlaybackProgress(ctx, id, dto.PlaybackProgressInfo{ItemId: matrix}))
+	laenge("Stand ohne Warteschlange", 2)
+	e.ok(e.PlaybackProgress(ctx, id, dto.PlaybackProgressInfo{ItemId: matrix, NowPlayingQueue: make([]dto.QueueItem, maxQueue+1)}))
+	laenge("zu lang", maxQueue)
+	if n, _ := e.nowPlayingFor(id); len(n.Queue) != 0 {
+		t.Errorf("SyncPlay bekommt %d Titel", len(n.Queue))
+	}
+	e.ok(e.PlaybackStopped(ctx, id, dto.PlaybackStopInfo{ItemId: matrix}))
+	laenge("Ende", 0)
+}
+
 func TestStreamSelections(t *testing.T) {
 	t.Parallel()
 	e := neu(t, func(k *dto.ServerConfiguration) { k.MinResumeDurationSeconds = 10 })

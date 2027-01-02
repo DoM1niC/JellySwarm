@@ -17,6 +17,7 @@ const (
 	idleCheck     = 5 * time.Minute // so lange darf ein Client bei laufender Wiedergabe schweigen
 	inactiveCheck = time.Minute
 	reportTimeout = 30 * time.Second
+	maxQueue      = 1000 // Titel der laufenden Warteschlange, die eine Sitzung nennt
 )
 
 // auto schreibt die Stelle einer laufenden Wiedergabe sekündlich fort, solange der Client nichts Neues meldet (StartAutomaticProgress).
@@ -219,6 +220,9 @@ func (m *Manager) update(ctx context.Context, s *sess, i *dto.PlaybackProgressIn
 		IsMuted: i.IsMuted, VolumeLevel: i.VolumeLevel, AudioStreamIndex: i.AudioStreamIndex, SubtitleStreamIndex: i.SubtitleStreamIndex, PlayMethod: dto.P(i.PlayMethod),
 		RepeatMode: i.RepeatMode, PlaybackOrder: i.PlaybackOrder}
 	s.playlistItem, s.playSession = i.PlaylistItemId, i.PlaySessionId
+	if l := i.NowPlayingQueue; l != nil {
+		s.running = l[:min(len(l), maxQueue)]
+	}
 	if i.PlayMethod != dto.PlayMethodTranscode {
 		m.setTranscoding(s.deviceID, nil)
 	}
@@ -426,7 +430,7 @@ func (m *Manager) stopped(ctx context.Context, s *sess, i dto.PlaybackStopInfo) 
 		s.queue = i.NowPlayingQueue
 	}
 	live := s.play.LiveStreamId
-	s.playlistItem, s.nowPlaying, s.item, s.play = i.PlaylistItemId, nil, nil, newPlayState()
+	s.playlistItem, s.nowPlaying, s.item, s.running, s.play = i.PlaylistItemId, nil, nil, nil, newPlayState()
 	if _, haelt := m.live[live][s.id]; haelt { // gehört schon zur nächsten Wiedergabe, das Ende der vorigen kam verspätet
 		s.play.LiveStreamId = live
 	}
